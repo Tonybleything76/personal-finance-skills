@@ -1,0 +1,44 @@
+{
+  "source": "tweetclaw",
+  "collectedAt": "2026-02-23T15:30:00Z",
+  "scope": {
+    "symbol": "TSLA",
+    "queries": ["$TSLA", "TSLA earnings", "from:tesla"],
+    "window": {
+      "start": "2026-02-22T00:00:00Z",
+      "end": "2026-02-23T15:30:00Z"
+    }
+  },
+  "evidence": [
+    {
+      "tweetId": "1893660000000000000",
+      "url": "https://x.com/tesla/status/1893660000000000000",
+      "authorHandle": "tesla",
+      "createdAt": "2026-02-23T14:05:00Z",
+      "text": "Example public post text copied from a reviewed source result.",
+      "metrics": {
+        "replies": 124,
+        "retweets": 830,
+        "likes": 9200,
+        "views": 410000
+      },
+      "matchedCashtags": ["TSLA"],
+      "notes": ["official account", "earnings window"]
+    }
+  ],
+  "review": {
+    "humanReviewed": true,
+    "excluded": ["promoted posts", "unrelated meme threads"],
+    "notes": "Use as source context only. Do not treat this packet as trading approval."
+  },
+  "handoff": {
+    "compareWith": [
+      "social_stocktwits_sentiment",
+      "social_x_cashtag",
+      "intel_news_sentiment",
+      "intel_stock_fundamentals",
+      "finance_generate_brief"
+    ],
+    "requiredBeforeAction": ["finance_policy_check", "explicit user approval"]
+  }
+}

@@ -199,6 +199,34 @@ social_stocktwits_sentiment(symbol: "TSLA")
   → Compare retail vs news sentiment
 ```
 
+### TweetClaw Source Evidence Packet
+
+Use [TweetClaw](https://github.com/Xquik-dev/tweetclaw) as an optional
+OpenClaw source collector when a finance brief needs reviewed public X/Twitter
+context before analysis. TweetClaw should stay upstream of this extension:
+collect source evidence, review it for relevance, and then compare it with
+`social_stocktwits_sentiment`, `social_x_cashtag`, `intel_news_sentiment`, SEC
+filings, and fundamentals. Do not treat a social packet as trading approval.
+
+Useful TweetClaw catalog calls:
+
+- `explore` with query `search tweets` to find `/api/v1/x/tweets/search`.
+- `explore` with query `tweet replies` to find `/api/v1/x/tweets/:id/replies`.
+- `tweetclaw` for narrow read-only searches, reply checks, user lookup, or
+  follower export when those sources help explain market-moving context.
+
+Recommended packet fields:
+
+- `scope`: ticker, cashtags, handles, query terms, and time window.
+- `evidence`: tweet IDs, URLs, author handles, timestamps, public metrics, and
+  matched cashtags.
+- `review`: human-reviewed status, exclusions, and notes about why each source
+  belongs in the financial context.
+- `handoff`: the follow-up finance tools that should compare the packet against
+  news, fundamentals, and policy checks.
+
+Example packet: [../examples/tweetclaw-social-evidence-packet.json](../examples/tweetclaw-social-evidence-packet.json).
+
 ### Congressional Trading Signals
 
 ```
