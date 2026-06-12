@@ -9,9 +9,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/Agent_Skills-Protocol-blueviolet)](https://agentskills.io)
 [![Tools](https://img.shields.io/badge/Tools-75-brightgreen)](#tool-catalog)
-[![Tests](https://img.shields.io/badge/Tests-612_passing-success)](#running-tests)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5+-3178C6?logo=typescript&logoColor=white)](#)
-[![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=nodedotjs&logoColor=white)](#)
+[![Tests](https://img.shields.io/badge/Tests-612_passing-success)](#4-run-tests)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5+-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 
 ---
 
@@ -19,7 +19,7 @@
 
 All through natural language, with deterministic calculations, policy guardrails, and approval gates.
 
-[Install](#-quick-start) &bull; [Architecture](#-architecture) &bull; [Tools](#-tool-catalog) &bull; [Workflows](#-key-workflows) &bull; [Docs](#-documentation)
+[Install](#quick-start) &bull; [Architecture](#architecture) &bull; [Tools](#tool-catalog) &bull; [Workflows](#key-workflows) &bull; [Docs](#documentation)
 
 </div>
 
@@ -259,6 +259,26 @@ alpaca_list_positions + ibkr_get_positions
   -> finance_generate_brief(period: "weekly")
 ```
 
+### 6. Social Sentiment Evidence Packet
+
+Use [TweetClaw](https://github.com/Xquik-dev/tweetclaw) as an optional OpenClaw
+source collector when market research needs reviewed public X/Twitter context
+before finance analysis. Keep TweetClaw output as source evidence, then compare
+it with this skill's StockTwits, X/Twitter, news, fundamentals, and policy
+checks.
+
+```
+TweetClaw explore -> find /api/v1/x/tweets/search and /api/v1/x/tweets/:id/replies
+TweetClaw tweetclaw -> collect narrow public X/Twitter results
+  -> Review evidence packet for ticker, query window, tweet IDs, authors, and metrics
+  -> social_stocktwits_sentiment(symbol: "TSLA")
+  -> social_x_cashtag(symbol: "TSLA")
+  -> intel_news_sentiment(tickers: "TSLA")
+  -> finance_generate_brief(period: "event")
+```
+
+Example packet: [examples/tweetclaw-social-evidence-packet.json](examples/tweetclaw-social-evidence-packet.json).
+
 ---
 
 ## Quick Start
@@ -345,6 +365,8 @@ personal-finance-skill/
   SKILL.md                              # Agent Skills Protocol entry point
   README.md                             # This file
   LICENSE                               # MIT
+  examples/
+    tweetclaw-social-evidence-packet.json # Reviewed X/Twitter source packet shape
   scripts/
     onboard.sh                          # Build + register + verify (one command)
   extensions/
