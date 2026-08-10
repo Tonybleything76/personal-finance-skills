@@ -43,6 +43,7 @@ function makeTxn(overrides: Partial<Transaction> = {}): Transaction {
     accountId: "acct_1",
     source: "plaid",
     sourceTransactionId: "plaid_txn_" + Math.random().toString(36).slice(2, 6),
+    pendingTransactionId: null,
     date: "2026-01-15",
     authorizedDate: null,
     amount: 25,
@@ -252,13 +253,18 @@ describe("Tool handlers", () => {
 
   describe("finance_subscription_tracker", () => {
     it("detects monthly subscriptions", async () => {
+      // Dates are relative to today, not hardcoded. The tracker's lookback
+      // window is computed from `new Date()`, so fixed calendar dates fall out
+      // of range as real time passes and the test starts failing on its own.
       const subscriptionTxns = Array.from({ length: 4 }, (_, i) => {
-        const month = String(i + 9).padStart(2, "0")
+        const when = new Date()
+        when.setDate(15) // pin the day first, so month subtraction can't roll over
+        when.setMonth(when.getMonth() - (4 - i))
         return makeTxn({
           id: `sub_txn_${i}`,
           merchantName: "Netflix",
           amount: 15.99,
-          date: `2025-${month}-15`,
+          date: when.toISOString().split("T")[0],
           category: "entertainment",
         })
       })
@@ -306,8 +312,22 @@ describe("Tool handlers", () => {
   })
 
   describe("finance_policy_check", () => {
-    it("allows action when no rules are configured", async () => {
-      const handler = policyCheckTool.createHandler(store)
+    it("DENIES action when no rules are configured (fail-closed)", async () => {
+      // An empty ruleset used to approve everything, including a $250,000
+      // trade. Silence must mean no, not yes.
+      const handler = policyCheckTool.createHandler(store, [])
+      const result = await handler({
+        userId: "user_1",
+        actionType: "trade",
+        candidateAction: { symbol: "AAPL", side: "buy", notional: 5000 },
+      })
+
+      expect(result.allowed).toBe(false)
+      expect(result.reasonCodes).toContain("denied_by_default")
+    })
+
+    it("allows unmatched actions only when explicitly configured fail-open", async () => {
+      const handler = policyCheckTool.createHandler(store, [], true)
       const result = await handler({
         userId: "user_1",
         actionType: "trade",
@@ -315,7 +335,42 @@ describe("Tool handlers", () => {
       })
 
       expect(result.allowed).toBe(true)
-      expect(result.reasonCodes).toContain("no_rules_configured")
+      expect(result.reasonCodes).toContain("allowed_by_default")
+    })
+
+    it("lets the most restrictive matched rule win", async () => {
+      // A permissive rule matching alongside a restrictive one used to flip the
+      // whole result to allowed.
+      const rules: PolicyRule[] = [
+        {
+          id: "permissive",
+          name: "Small trades are fine",
+          actionType: "trade",
+          conditions: [{ field: "notional", operator: "gt", value: 0 }],
+          requiredApproval: "none",
+          isActive: true,
+        },
+        {
+          id: "restrictive",
+          name: "Big trades need me",
+          actionType: "trade",
+          conditions: [{ field: "notional", operator: "gt", value: 1000 }],
+          requiredApproval: "user",
+          isActive: true,
+        },
+      ]
+      store.setPolicyRules(rules)
+
+      const handler = policyCheckTool.createHandler(store, [])
+      const result = await handler({
+        userId: "user_1",
+        actionType: "trade",
+        candidateAction: { symbol: "AAPL", side: "buy", notional: 5000 },
+      })
+
+      expect(result.matchedRules).toHaveLength(2)
+      expect(result.allowed).toBe(false)
+      expect(result.requiredApprovals[0]).toBe("user")
     })
 
     it("blocks action matching a blocking rule", async () => {
@@ -331,7 +386,7 @@ describe("Tool handlers", () => {
       ]
       store.setPolicyRules(rules)
 
-      const handler = policyCheckTool.createHandler(store)
+      const handler = policyCheckTool.createHandler(store, [])
       const result = await handler({
         userId: "user_1",
         actionType: "trade",
@@ -343,7 +398,7 @@ describe("Tool handlers", () => {
       expect(result.requiredApprovals).toContain("advisor")
     })
 
-    it("allows action below threshold", async () => {
+    it("does not match a rule when the action is below its threshold", async () => {
       const rules: PolicyRule[] = [
         {
           id: "rule_1",
@@ -356,7 +411,7 @@ describe("Tool handlers", () => {
       ]
       store.setPolicyRules(rules)
 
-      const handler = policyCheckTool.createHandler(store)
+      const handler = policyCheckTool.createHandler(store, [])
       const result = await handler({
         userId: "user_1",
         actionType: "trade",
@@ -379,14 +434,20 @@ describe("Tool handlers", () => {
       ]
       store.setPolicyRules(rules)
 
-      const handler = policyCheckTool.createHandler(store)
+      const handler = policyCheckTool.createHandler(store, [])
       const result = await handler({
         userId: "user_1",
         actionType: "trade",
         candidateAction: { symbol: "AAPL", notional: 50000 },
       })
 
-      expect(result.allowed).toBe(true)
+      // The disabled rule must not fire. Asserting `allowed === true` here would
+      // really be asserting fail-open, not rule filtering — under fail-closed an
+      // action no rule speaks to is correctly denied.
+      expect(result.matchedRules).toHaveLength(0)
+      expect(result.reasonCodes).not.toContain("rule:Disabled rule")
+      expect(result.allowed).toBe(false)
+      expect(result.reasonCodes).toContain("denied_by_default")
     })
 
     it("supports nested field access", async () => {
@@ -402,7 +463,7 @@ describe("Tool handlers", () => {
       ]
       store.setPolicyRules(rules)
 
-      const handler = policyCheckTool.createHandler(store)
+      const handler = policyCheckTool.createHandler(store, [])
       const result = await handler({
         userId: "user_1",
         actionType: "trade",
@@ -411,6 +472,90 @@ describe("Tool handlers", () => {
 
       expect(result.allowed).toBe(false)
       expect(result.matchedRules).toContain("rule_1")
+    })
+  })
+
+  describe("finance_get_net_worth — pending and freshness", () => {
+    it("reports pending separately rather than blending it into net worth", async () => {
+      const acct = makeAccount({
+        id: "acct_1",
+        balances: { current: 1000, available: 800, limit: null, lastUpdated: "2026-01-15T00:00:00Z" },
+      })
+      const pending = makeTxn({ id: "p1", accountId: "acct_1", amount: 200, status: "pending" })
+      const posted = makeTxn({ id: "s1", accountId: "acct_1", amount: 75, status: "posted" })
+
+      store.upsertSnapshot("user_1", "plaid", "2026-01-15T00:00:00Z", {
+        accounts: [acct],
+        transactions: [pending, posted],
+      }, "k1")
+
+      const result = await getNetWorthTool.createHandler(store)({ userId: "user_1" })
+
+      // Settled figure is untouched by pending activity...
+      expect(result.netWorth).toBe(1000)
+      // ...and the pending charge is reported as a negative adjustment, because
+      // providers use positive amounts for money leaving the account.
+      expect(result.pending.adjustment).toBe(-200)
+      expect(result.pending.count).toBe(1)
+      expect(result.pending.projectedNetWorth).toBe(800)
+    })
+
+    it("reports the OLDEST sync across accounts, not the newest", async () => {
+      const fresh = new Date(Date.now() - 5 * 60_000).toISOString()
+      const stale = new Date(Date.now() - 90 * 60_000).toISOString()
+
+      store.upsertSnapshot("user_1", "plaid", "2026-01-15T00:00:00Z", {
+        accounts: [
+          makeAccount({ id: "a1", name: "Fresh Account", lastSyncedAt: fresh }),
+          makeAccount({ id: "a2", name: "Stale Account", lastSyncedAt: stale }),
+        ],
+      }, "k1")
+
+      const result = await getNetWorthTool.createHandler(store)({ userId: "user_1" })
+
+      expect(result.freshness.stalestAccountName).toBe("Stale Account")
+      expect(result.freshness.minutesSinceOldestSync).toBeGreaterThanOrEqual(89)
+      expect(result.freshness.accountsNeverSynced).toBe(0)
+    })
+  })
+
+  describe("finance_policy_check — the owner's configured rules", () => {
+    // These lock in the actual safety posture. A regression here has real money
+    // behind it, so they assert the shipped defaults rather than injected ones.
+    const check = (actionType: string, candidateAction: Record<string, unknown>) =>
+      policyCheckTool.createHandler(store)({ userId: "user_1", actionType, candidateAction })
+
+    it("lets a small buy through", async () => {
+      const r = await check("trade", { symbol: "VOO", side: "buy", notional: 40 })
+      expect(r.allowed).toBe(true)
+    })
+
+    it("stops a buy over $50", async () => {
+      const r = await check("trade", { symbol: "VOO", side: "buy", notional: 500 })
+      expect(r.allowed).toBe(false)
+      expect(r.requiredApprovals).toContain("user")
+    })
+
+    it("stops every sell regardless of how small", async () => {
+      const r = await check("trade", { symbol: "XYZ", side: "sell", notional: 5 })
+      expect(r.allowed).toBe(false)
+    })
+
+    it("stops a large sell", async () => {
+      const r = await check("trade", { symbol: "TSLA", side: "sell", notional: 250000 })
+      expect(r.allowed).toBe(false)
+    })
+
+    it("hard-blocks transfers", async () => {
+      const r = await check("transfer", { fromAccount: "chk", toAccount: "ext", amount: 100 })
+      expect(r.allowed).toBe(false)
+      expect(r.requiredApprovals).toContain("advisor")
+    })
+
+    it("denies action types no rule covers", async () => {
+      const r = await check("rebalance", { drift: 0.08 })
+      expect(r.allowed).toBe(false)
+      expect(r.reasonCodes).toContain("denied_by_default")
     })
   })
 })

@@ -67,6 +67,63 @@ function mergeById<T extends { readonly id: string }>(
   return Array.from(existingMap.values())
 }
 
+/**
+ * A transaction's natural key — stable across syncs, unlike the generated id.
+ *
+ * Falls back to the synthetic id when a provider gives no id of its own. Without
+ * that fallback every such transaction would share the key `source:` and collapse
+ * into a single record. Losing financial history is a far worse outcome than
+ * keeping a duplicate, so the fallback errs toward retaining rows.
+ */
+function naturalKey(txn: Transaction): string {
+  return txn.sourceTransactionId
+    ? `${txn.source}:${txn.sourceTransactionId}`
+    : `synthetic:${txn.id}`
+}
+
+/**
+ * Merge transactions on their NATURAL key rather than the synthetic `id`.
+ *
+ * `generateId` produces a fresh random id on every normalization, so merging on
+ * `id` means re-syncing an overlapping date range stores every transaction
+ * again. Providers give each transaction a stable id of their own — that is the
+ * thing that identifies it, so that is what we key on.
+ *
+ * The existing record's `id` is preserved on update so anything already
+ * referencing it stays valid.
+ *
+ * Second pass handles pending settlement: when a posted transaction arrives
+ * carrying `pendingTransactionId`, the pending record it replaces is dropped.
+ * Otherwise the same charge is counted twice — once pending, once posted.
+ */
+function mergeTransactions(
+  existing: ReadonlyArray<Transaction>,
+  incoming: ReadonlyArray<Transaction>
+): ReadonlyArray<Transaction> {
+  const byNaturalKey = new Map(existing.map((txn) => [naturalKey(txn), txn]))
+
+  for (const txn of incoming) {
+    const key = naturalKey(txn)
+    const prior = byNaturalKey.get(key)
+    byNaturalKey.set(key, prior ? { ...txn, id: prior.id } : txn)
+  }
+
+  const merged = Array.from(byNaturalKey.values())
+
+  // Truthiness rather than `!== null`: data arriving from outside this module
+  // may omit the field entirely, and `undefined !== null` would wrongly treat
+  // every such transaction as superseding something.
+  const supersededKeys = new Set(
+    merged
+      .filter((txn) => Boolean(txn.pendingTransactionId))
+      .map((txn) => `${txn.source}:${txn.pendingTransactionId}`)
+  )
+
+  return supersededKeys.size === 0
+    ? merged
+    : merged.filter((txn) => !supersededKeys.has(naturalKey(txn)))
+}
+
 // --- Store Class ---
 
 export class FinanceStore {
@@ -151,7 +208,7 @@ export class FinanceStore {
       snapshots: [...data.snapshots, snapshot],
       accounts: payload.accounts ? mergeById(data.accounts, payload.accounts) : data.accounts,
       transactions: payload.transactions
-        ? mergeById(data.transactions, payload.transactions)
+        ? mergeTransactions(data.transactions, payload.transactions)
         : data.transactions,
       positions: payload.positions ? mergeById(data.positions, payload.positions) : data.positions,
       liabilities: payload.liabilities

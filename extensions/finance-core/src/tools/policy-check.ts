@@ -31,12 +31,22 @@ export const policyCheckTool = {
     required: ["userId", "actionType", "candidateAction"],
   },
 
-  createHandler(store: FinanceStore) {
+  /**
+   * @param baselineRules Rules that come from code rather than storage, so a
+   *   corrupted or deleted data directory cannot silently remove the safety
+   *   rules. Defaults to the owner's rules; injectable so the engine itself can
+   *   be tested independently of any particular person's configuration.
+   * @param allowUnmatched What happens when no rule matches. Defaults to the
+   *   configured policy (fail-closed).
+   */
+  createHandler(
+    store: FinanceStore,
+    baselineRules: ReadonlyArray<PolicyRule> = MY_POLICY_RULES,
+    allowUnmatched: boolean = ALLOW_UNMATCHED_ACTIONS
+  ) {
     return async (input: PolicyCheckInput): Promise<PolicyCheckResult> => {
-      // Baseline rules come from code, not storage, so a corrupted or deleted
-      // data directory cannot silently remove the safety rules. Rules added to
-      // the store layer on top of them.
-      const rules = [...MY_POLICY_RULES, ...store.getPolicyRules()]
+      // Store rules layer on top of the code baseline.
+      const rules = [...baselineRules, ...store.getPolicyRules()]
       const applicableRules = rules.filter(
         (rule) => rule.isActive && rule.actionType === input.actionType
       )
@@ -58,7 +68,7 @@ export const policyCheckTool = {
       // this action type" and "rules exist but none matched", which were two
       // separate ways an action could previously slip through as allowed.
       if (matchedRules.length === 0) {
-        return ALLOW_UNMATCHED_ACTIONS
+        return allowUnmatched
           ? {
               allowed: true,
               reasonCodes: ["no_matching_rule", "allowed_by_default"],

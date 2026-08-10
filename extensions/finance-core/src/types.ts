@@ -101,6 +101,12 @@ export interface Transaction {
   readonly accountId: string
   readonly source: DataSource
   readonly sourceTransactionId: string
+  /**
+   * When a pending charge posts, the provider issues it as a NEW transaction
+   * with a new id, and this field points back at the pending one it replaces.
+   * Without it the same charge is stored twice — once pending, once posted.
+   */
+  readonly pendingTransactionId: string | null
   readonly date: string
   readonly authorizedDate: string | null
   readonly amount: number
@@ -247,11 +253,41 @@ export interface FinancialState {
 export interface NetWorthBreakdown {
   readonly totalAssets: number
   readonly totalLiabilities: number
+  /** Settled figure — posted transactions only. Excludes pending activity. */
   readonly netWorth: number
   readonly currency: string
+  /** When this calculation ran — NOT how fresh the underlying data is. */
   readonly asOf: string
   readonly byCategory: ReadonlyArray<NetWorthCategory>
   readonly byAccount: ReadonlyArray<NetWorthAccountEntry>
+  readonly pending: PendingActivity
+  readonly freshness: DataFreshness
+}
+
+/**
+ * Pending charges that have not yet settled. Kept separate from `netWorth`
+ * rather than blended into it, so you can see both the settled figure and
+ * what is already committed against it.
+ */
+export interface PendingActivity {
+  /** Signed adjustment to apply to netWorth. Negative when money is going out. */
+  readonly adjustment: number
+  readonly count: number
+  /** netWorth + adjustment — what you are actually left with. */
+  readonly projectedNetWorth: number
+}
+
+/**
+ * How stale the underlying data is. Every figure should be able to state its
+ * own age; a fresher-looking number with unknown provenance is worse than an
+ * older one you can date.
+ */
+export interface DataFreshness {
+  /** Oldest lastSyncedAt across all accounts — the weakest link. */
+  readonly oldestSyncAt: string | null
+  readonly stalestAccountName: string | null
+  readonly minutesSinceOldestSync: number | null
+  readonly accountsNeverSynced: number
 }
 
 export interface NetWorthCategory {
