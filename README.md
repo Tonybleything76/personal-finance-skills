@@ -291,32 +291,62 @@ The script will:
 
 ### 2. Configure API Credentials
 
-Set credentials for the providers you plan to use (you don't need all of them):
+Secrets go in the **macOS login Keychain**, never in a shell rc file. An
+`export` in `~/.zshrc` is plaintext on disk, readable by anything running as
+you, and inherited by every process that shell spawns. The Keychain is
+encrypted at rest and unlocked per-user.
+
+Store each secret you need — the script prompts with echo off, so the value
+never appears on screen, in `ps`, or in shell history:
 
 ```bash
 # Plaid — https://dashboard.plaid.com
-export PLAID_CLIENT_ID="your-client-id"
-export PLAID_SECRET="your-secret"
-export PLAID_ENV="sandbox"              # sandbox | development | production
+./scripts/set-credential.sh PLAID_CLIENT_ID
+./scripts/set-credential.sh PLAID_SECRET
 
 # Alpaca — https://app.alpaca.markets
-export ALPACA_API_KEY="your-key"
-export ALPACA_API_SECRET="your-secret"
-export ALPACA_ENV="paper"               # paper | live
-
-# IBKR — https://www.interactivebrokers.com
-export IBKR_BASE_URL="https://localhost:5000/v1/api"
+./scripts/set-credential.sh ALPACA_API_KEY
+./scripts/set-credential.sh ALPACA_API_SECRET
 
 # Market Intelligence
-export FINNHUB_API_KEY="your-key"       # https://finnhub.io
-export FRED_API_KEY="your-key"          # https://fred.stlouisfed.org
-export BLS_API_KEY="your-key"           # https://data.bls.gov
-export ALPHA_VANTAGE_API_KEY="your-key" # https://www.alphavantage.co
+./scripts/set-credential.sh FINNHUB_API_KEY        # https://finnhub.io
+./scripts/set-credential.sh FRED_API_KEY           # https://fred.stlouisfed.org
+./scripts/set-credential.sh BLS_API_KEY            # https://data.bls.gov
+./scripts/set-credential.sh ALPHA_VANTAGE_API_KEY  # https://www.alphavantage.co
 
 # Social Sentiment
-export X_API_BEARER_TOKEN="your-token"  # https://developer.x.com
-export QUIVER_API_KEY="your-key"        # https://www.quiverquant.com
+./scripts/set-credential.sh X_API_BEARER_TOKEN     # https://developer.x.com
+./scripts/set-credential.sh QUIVER_API_KEY         # https://www.quiverquant.com
 ```
+
+Review what is stored (names only, never values), or remove one:
+
+```bash
+./scripts/set-credential.sh --list
+security delete-generic-password -s personal-finance-skills -a PLAID_SECRET
+```
+
+**Non-secret configuration stays in the environment.** These select an
+endpoint or a mode; knowing them grants no access, and they change often
+enough that the Keychain would only get in the way:
+
+```bash
+export PLAID_ENV="sandbox"    # sandbox | development | production
+export ALPACA_ENV="paper"     # paper | live
+export IBKR_BASE_URL="https://localhost:5000/v1/api"
+```
+
+#### How lookup works
+
+`resolveSecret(name)` in `extensions/finance-core/src/credentials.ts` checks
+the **Keychain first, the environment second**. The secure store is
+authoritative — a stray or inherited `export` cannot shadow a stored
+credential. The environment remains available as a deliberate escape hatch for
+tests and one-off runs, but it never wins a contest.
+
+A missing credential throws a `CredentialError` naming the credential, both
+places that were searched, and the command that fixes it. Credential values
+never appear in error messages or logs.
 
 ### 3. Restart & Verify
 
