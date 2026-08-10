@@ -7,8 +7,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 const execFileSync = vi.hoisted(() => vi.fn())
 vi.mock("node:child_process", () => ({ execFileSync }))
 
-const { resolveSecret, readKeychain, readEnv, CredentialError, KEYCHAIN_SERVICE } =
-  await import("../src/credentials.js")
+const {
+  resolveSecret,
+  resolveSecretOrNull,
+  readKeychain,
+  readEnv,
+  CredentialError,
+  KEYCHAIN_SERVICE,
+} = await import("../src/credentials.js")
 
 /** Make the mocked Keychain hold exactly these credentials. */
 function keychainContains(items: Record<string, string>) {
@@ -100,6 +106,31 @@ describe("resolveSecret precedence", () => {
   it("does not fall back to an empty env var", () => {
     process.env.ALPACA_API_SECRET = ""
     expect(() => resolveSecret("ALPACA_API_SECRET")).toThrow(CredentialError)
+  })
+})
+
+describe("resolveSecretOrNull", () => {
+  // For credentials that are genuinely optional — an extension spanning several
+  // providers should still serve the tools it can when only some are set up.
+
+  it("applies the same Keychain-first precedence", () => {
+    keychainContains({ FRED_API_KEY: "from-keychain" })
+    process.env.FRED_API_KEY = "from-env-should-lose"
+    expect(resolveSecretOrNull("FRED_API_KEY")).toBe("from-keychain")
+  })
+
+  it("falls back to the environment", () => {
+    process.env.FRED_API_KEY = "from-env"
+    expect(resolveSecretOrNull("FRED_API_KEY")).toBe("from-env")
+  })
+
+  it("returns null instead of throwing when absent", () => {
+    expect(resolveSecretOrNull("FRED_API_KEY")).toBeNull()
+  })
+
+  it("treats an empty env var as absent", () => {
+    process.env.FRED_API_KEY = ""
+    expect(resolveSecretOrNull("FRED_API_KEY")).toBeNull()
   })
 })
 

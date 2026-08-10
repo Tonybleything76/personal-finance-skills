@@ -70,9 +70,19 @@ export const secSearchTool = {
         params
       )
 
+      // EDGAR ignores `size` and always returns 100 hits, so `limit` has to be
+      // honoured here or it is a parameter that does nothing — and every call
+      // dumps a hundred filings into the caller's context. `total` is left as
+      // EDGAR reported it, so the caller can still see the true match count.
       return {
         success: true,
-        data: result,
+        data: {
+          ...result,
+          hits: {
+            ...result.hits,
+            hits: result.hits.hits.slice(0, limit),
+          },
+        },
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

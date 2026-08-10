@@ -5,7 +5,9 @@ export async function alphaVantageRequest<T>(
   params: Record<string, string>
 ): Promise<T> {
   if (!config.alphaVantageApiKey) {
-    throw new Error("ALPHA_VANTAGE_API_KEY not configured")
+    throw new Error(
+      "ALPHA_VANTAGE_API_KEY not configured. Store it with: scripts/set-credential.sh ALPHA_VANTAGE_API_KEY"
+    )
   }
 
   const url = new URL(config.alphaVantageBaseUrl)

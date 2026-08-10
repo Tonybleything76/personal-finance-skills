@@ -111,19 +111,37 @@ export interface SecSubmission {
   }
 }
 
+/**
+ * EDGAR full-text search response.
+ *
+ * These field names are what the live API returns. An earlier version of this
+ * type declared `entity_name` and `display_date_filed`, which EDGAR does not
+ * send — the company name lives in `display_names` and the CIK in `ciks`.
+ * Reading a field that is always undefined fails silently, so the mismatch only
+ * surfaced when the tools were run against the real endpoint.
+ */
 export interface SecSearchResult {
   readonly hits: {
     readonly total: {
       readonly value: number
     }
     readonly hits: ReadonlyArray<{
+      /** Accession number plus document, e.g. "0001193125-10-238044:R26.xml". */
+      readonly _id?: string
       readonly _source: {
         readonly file_date: string
-        readonly display_date_filed: string
-        readonly entity_name: string
-        readonly file_num: string
+        /** e.g. ["APPLE INC  (AAPL)  (CIK 0000320193)"] */
+        readonly display_names?: ReadonlyArray<string>
+        /** Zero-padded CIKs of every filer on the document. */
+        readonly ciks?: ReadonlyArray<string>
+        /** Accession number on its own. */
+        readonly adsh?: string
+        readonly file_num?: string
         readonly file_type: string
-        readonly file_description: string
+        readonly file_description?: string
+        /** Form as filed, e.g. "10-K/A". `root_forms` is the base form. */
+        readonly form?: string
+        readonly root_forms?: ReadonlyArray<string>
       }
     }>
   }

@@ -6,7 +6,9 @@ export async function finnhubRequest<T>(
   params?: Record<string, string | undefined>
 ): Promise<T> {
   if (!config.finnhubApiKey) {
-    throw new Error("FINNHUB_API_KEY not configured")
+    throw new Error(
+      "FINNHUB_API_KEY not configured. Store it with: scripts/set-credential.sh FINNHUB_API_KEY"
+    )
   }
 
   const url = new URL(path, config.finnhubBaseUrl)

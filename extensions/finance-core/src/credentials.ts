@@ -120,7 +120,7 @@ export function deleteKeychain(credentialName: string): boolean {
 }
 
 /**
- * Resolve a credential by name, or throw if it cannot be found.
+ * Resolve a credential by name, or return null if it cannot be found.
  *
  * Precedence is Keychain first, environment second. The secure store is
  * authoritative: a stray `export` — inherited from a parent process, left over
@@ -128,15 +128,27 @@ export function deleteKeychain(credentialName: string): boolean {
  * the real credential. The environment stays available as a deliberate escape
  * hatch for tests and one-off runs, but it never wins a contest.
  *
+ * Use this for credentials that are genuinely optional — an extension that
+ * exposes ten tools across five providers should still start, and still serve
+ * the tools it can, when only two providers are configured. Use resolveSecret
+ * where the credential is required and absence should stop the call.
+ */
+export function resolveSecretOrNull(credentialName: string): string | null {
+  return readKeychain(credentialName) ?? readEnv(credentialName)
+}
+
+/**
+ * Resolve a credential by name, or throw if it cannot be found.
+ *
+ * Same precedence as resolveSecretOrNull, but absence is an error rather than
+ * a null — for credentials without which the caller cannot proceed at all.
+ *
  * Throws CredentialError naming both sources checked. The message carries the
  * credential's NAME and where we looked, never what we found.
  */
 export function resolveSecret(credentialName: string): string {
-  const fromKeychain = readKeychain(credentialName)
-  if (fromKeychain !== null) return fromKeychain
-
-  const fromEnv = readEnv(credentialName)
-  if (fromEnv !== null) return fromEnv
+  const resolved = resolveSecretOrNull(credentialName)
+  if (resolved !== null) return resolved
 
   throw new CredentialError(
     credentialName,
