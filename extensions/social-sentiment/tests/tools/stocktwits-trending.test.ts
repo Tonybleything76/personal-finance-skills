@@ -12,10 +12,34 @@ describe("stocktwitsTrendingTool", () => {
     vi.unstubAllGlobals()
   })
 
+  // Field names and extras copied from a live StockTwits response. The old
+  // fixture listed only the three fields the declared type names, which made
+  // a pass-through look like a projection — a TypeScript interface narrows
+  // nothing at runtime, so all thirty wire fields reached the caller.
+  const wireSymbol = (symbol: string, title: string, watchlist_count: number) => ({
+    id: 686,
+    symbol,
+    symbol_mic: `${symbol}.XNAS`,
+    symbol_display: symbol,
+    exchange: "NASDAQ",
+    region: "US",
+    logo_url: `https://logos.stocktwits-cdn.com/${symbol}.png`,
+    title,
+    aliases: [],
+    deeplink: `symbol/${symbol}`,
+    watchlist_count,
+    sector: "Technology",
+    industry: "Consumer Electronics",
+    cusip: "037833100",
+    isin: "US0378331005",
+    should_seo_index: true,
+    earnings_cta: "up_earn_tab",
+  })
+
   const mockSymbols = [
-    { symbol: "AAPL", title: "Apple Inc.", watchlist_count: 250000 },
-    { symbol: "TSLA", title: "Tesla, Inc.", watchlist_count: 300000 },
-    { symbol: "NVDA", title: "NVIDIA Corporation", watchlist_count: 180000 },
+    wireSymbol("AAPL", "Apple Inc.", 250000),
+    wireSymbol("TSLA", "Tesla, Inc.", 300000),
+    wireSymbol("NVDA", "NVIDIA Corporation", 180000),
   ]
 
   it("returns trending symbols on success", async () => {
@@ -24,7 +48,22 @@ describe("stocktwitsTrendingTool", () => {
     const result = await stocktwitsTrendingTool.handler({}, mockContext)
 
     expect(result.success).toBe(true)
-    expect(result.data?.symbols).toEqual(mockSymbols)
+    expect(result.data?.symbols).toEqual([
+      { symbol: "AAPL", title: "Apple Inc.", exchange: "NASDAQ", sector: "Technology", watchlist_count: 250000 },
+      { symbol: "TSLA", title: "Tesla, Inc.", exchange: "NASDAQ", sector: "Technology", watchlist_count: 300000 },
+      { symbol: "NVDA", title: "NVIDIA Corporation", exchange: "NASDAQ", sector: "Technology", watchlist_count: 180000 },
+    ])
+  })
+
+  it("drops the wire fields the declared type does not name", async () => {
+    mockFetchSuccess({ symbols: mockSymbols })
+
+    const result = await stocktwitsTrendingTool.handler({}, mockContext)
+
+    const serialized = JSON.stringify(result.data?.symbols)
+    for (const dropped of ["logo_url", "cusip", "isin", "deeplink", "earnings_cta", "should_seo_index"]) {
+      expect(serialized, dropped).not.toContain(dropped)
+    }
   })
 
   it("returns error on API failure", async () => {

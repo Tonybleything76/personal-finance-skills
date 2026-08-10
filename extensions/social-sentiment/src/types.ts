@@ -45,20 +45,46 @@ export interface StockTwitsMessage {
   }
 }
 
+/**
+ * A StockTwits message reduced to the fields that bear on sentiment.
+ *
+ * The wire object carries eleven top-level fields including `tokenized_body`
+ * (the body re-parsed into typed tokens), a twenty-field user object, `prices`,
+ * `links`, `discussion`, and `mentioned_users`. Twenty messages of that come to
+ * roughly 18,000 tokens — more than most whole conversations — to answer a
+ * question about whether people are bullish.
+ */
+export interface StockTwitsMessageSummary {
+  readonly id: number
+  readonly body: string
+  readonly created_at: string
+  readonly user: string
+  readonly followers: number
+  /** "Bullish", "Bearish", or null when the poster tagged neither. */
+  readonly sentiment: string | null
+}
+
 export interface StockTwitsSentimentResult {
   readonly symbol: string
   readonly sentiment: {
     readonly bullish: number
     readonly bearish: number
+    /** Messages carrying a sentiment tag. bullish + bearish. */
+    readonly labeled: number
+    /** Messages with no sentiment tag — most of a typical stream. */
+    readonly unlabeled: number
+    /** Messages examined. labeled + unlabeled. */
     readonly total: number
   }
-  readonly messages: ReadonlyArray<StockTwitsMessage>
+  readonly messages: ReadonlyArray<StockTwitsMessageSummary>
   readonly timestamp: string
 }
 
 export interface StockTwitsTrendingSymbol {
   readonly symbol: string
   readonly title: string
+  readonly exchange: string
+  readonly sector: string | null
   readonly watchlist_count: number
 }
 

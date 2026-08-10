@@ -5,8 +5,35 @@ interface StockTwitsTrendingInput {
   readonly limit?: number
 }
 
+/**
+ * The wire shape, which is far wider than StockTwitsTrendingSymbol.
+ *
+ * The declared type named three fields, but the tool passed the raw response
+ * through — and a TypeScript interface narrows nothing at runtime, so all
+ * thirty fields (logo URLs, CUSIP, ISIN, SEO flags, earnings CTA copy) reached
+ * the caller anyway. Projecting explicitly is what actually makes the declared
+ * shape true.
+ */
+interface StockTwitsTrendingWireSymbol {
+  readonly symbol: string
+  readonly title: string
+  readonly exchange?: string
+  readonly sector?: string | null
+  readonly watchlist_count: number
+}
+
 interface StockTwitsTrendingResponse {
-  readonly symbols: ReadonlyArray<StockTwitsTrendingSymbol>
+  readonly symbols: ReadonlyArray<StockTwitsTrendingWireSymbol>
+}
+
+function summarize(symbol: StockTwitsTrendingWireSymbol): StockTwitsTrendingSymbol {
+  return {
+    symbol: symbol.symbol,
+    title: symbol.title,
+    exchange: symbol.exchange ?? "",
+    sector: symbol.sector ?? null,
+    watchlist_count: symbol.watchlist_count,
+  }
 }
 
 export const stocktwitsTrendingTool = {
@@ -36,7 +63,7 @@ export const stocktwitsTrendingTool = {
         `/trending/symbols.json?limit=${limit}`
       )
 
-      const symbols = response.symbols ?? []
+      const symbols = (response.symbols ?? []).map(summarize)
 
       return {
         success: true,
