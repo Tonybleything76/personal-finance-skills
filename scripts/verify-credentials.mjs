@@ -117,9 +117,17 @@ const checks = {
     const res = await fetch("https://api.twitter.com/2/tweets/search/recent?query=test&max_results=10", {
       headers: { Authorization: `Bearer ${key}` },
     })
+    // 401 means the token is wrong. 402 and 403 mean it is right but the plan
+    // does not cover search — a distinction worth keeping, because one is fixed
+    // by re-copying a key and the other by paying X.
     if (res.status === 401) return { ok: false, detail: "rejected — token invalid or expired" }
-    if (res.status === 403) {
-      return { ok: false, detail: "authenticated but not entitled to search (free tier excludes it)" }
+    if (res.status === 402 || res.status === 403) {
+      return {
+        ok: false,
+        detail:
+          `token is valid, but this X plan does not include search (HTTP ${res.status}). ` +
+          `The three social_x_* tools need Basic or above.`,
+      }
     }
     if (res.status === 429) return { ok: true, detail: "authenticated (rate limited right now)" }
     if (!res.ok) return { ok: false, detail: `HTTP ${res.status}` }

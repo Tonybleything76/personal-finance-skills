@@ -5,6 +5,8 @@
 #   ./scripts/setup-credentials.sh            # walk through everything missing
 #   ./scripts/setup-credentials.sh --status   # just show what is stored
 #   ./scripts/setup-credentials.sh --free     # skip the paid providers
+#   ./scripts/setup-credentials.sh --replace  # also revisit ones already stored
+#   ./scripts/setup-credentials.sh PLAID_SECRET FRED_API_KEY   # just these
 #
 # Walks the credential catalogue one at a time, showing what each unlocks and
 # where to get it. Anything already stored is skipped. Press Enter at any
@@ -31,14 +33,28 @@ reset=$(tput sgr0 2>/dev/null || echo "")
 
 SKIP_PAID=false
 STATUS_ONLY=false
+REPLACE=false
+ONLY=()
 for arg in "$@"; do
   case "$arg" in
     --free) SKIP_PAID=true ;;
     --status) STATUS_ONLY=true ;;
-    --help|-h) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "Unknown option: $arg" >&2; exit 1 ;;
+    --replace|--force) REPLACE=true ;;
+    --help|-h) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "Unknown option: $arg" >&2; exit 1 ;;
+    # A bare NAME means "just this one, even if it is already stored" — the
+    # case you are in when a stored value turns out to be wrong.
+    *) ONLY+=("$arg"); REPLACE=true ;;
   esac
 done
+
+# Is this credential one the user asked for? With no names given, all of them.
+wanted() {
+  [[ ${#ONLY[@]} -eq 0 ]] && return 0
+  local n
+  for n in "${ONLY[@]}"; do [[ "$n" == "$1" ]] && return 0; done
+  return 1
+}
 
 if [[ ! -f "$CATALOGUE" ]]; then
   echo "Missing catalogue: $CATALOGUE" >&2
@@ -121,7 +137,18 @@ entered=0
 skipped=0
 
 while IFS=$'\t' read -r name provider extension unlocks tools url note cost optional <&3; do
-  is_stored "$name" && continue
+  wanted "$name" || continue
+
+  # Already-stored credentials are passed over by default, but never silently
+  # when the user asked for them by name or with --replace. A value that is
+  # stored and wrong is the hardest kind to fix if the tool that writes it
+  # refuses to revisit it.
+  already=false
+  if is_stored "$name"; then
+    $REPLACE || continue
+    already=true
+  fi
+
   if $SKIP_PAID && [[ "$cost" == "paid" ]]; then
     skipped=$((skipped + 1))
     continue
@@ -129,6 +156,7 @@ while IFS=$'\t' read -r name provider extension unlocks tools url note cost opti
 
   echo "────────────────────────────────────────────────────────────"
   echo "${bold}${name}${reset}  ${dim}(${provider} — ${extension})${reset}"
+  $already && echo "  ${yellow}Already stored — entering a value replaces it; Enter keeps the current one.${reset}"
   if [[ "$unlocks" != "0" ]]; then
     echo "  Unlocks ${unlocks} tool(s): ${tools}"
   else
@@ -148,6 +176,13 @@ while IFS=$'\t' read -r name provider extension unlocks tools url note cost opti
   read -r -s -p "  Paste ${name} (or Enter to skip): " VALUE </dev/tty
   echo
 
+  # Trim surrounding whitespace before anything else. Copying from a dashboard
+  # very often picks up a trailing space or newline, and a key with one stored
+  # is rejected by the provider with no hint as to why — the value looks right
+  # everywhere you would think to look at it.
+  VALUE="${VALUE#"${VALUE%%[![:space:]]*}"}"
+  VALUE="${VALUE%"${VALUE##*[![:space:]]}"}"
+
   if [[ -z "$VALUE" ]]; then
     echo "  ${dim}skipped${reset}"
     echo
@@ -155,11 +190,19 @@ while IFS=$'\t' read -r name provider extension unlocks tools url note cost opti
     continue
   fi
 
-  # No API credential contains a tab, a space, or a URL. Rejecting these is
-  # cheap insurance against anything that is plainly not a key reaching the
-  # Keychain and then being trusted as one.
-  if [[ "$VALUE" == *$'\t'* || "$VALUE" == *" "* || "$VALUE" == *"http"* ]]; then
-    echo "  ${yellow}that does not look like a credential (contains whitespace or a URL) — not stored${reset}" >&2
+  # Guard against a stream mix-up or a wholesale paste reaching the Keychain
+  # and then being trusted as a key. Checked only after trimming, so an
+  # ordinary sloppy copy is fixed rather than refused.
+  reject=""
+  [[ "$VALUE" == *$'\t'* ]] && reject="it contains a tab"
+  [[ "$VALUE" == *" "* ]] && reject="it contains a space"
+  [[ "$VALUE" == *"http"* ]] && reject="it contains a URL"
+  [[ ${#VALUE} -gt 500 ]] && reject="it is ${#VALUE} characters long"
+
+  if [[ -n "$reject" ]]; then
+    echo "  ${yellow}Not stored — ${reject}, so it does not look like a credential.${reset}" >&2
+    echo "  ${dim}Copy just the key itself. If this really is your key, store it with:${reset}" >&2
+    echo "  ${dim}  ${REPO_ROOT}/scripts/set-credential.sh ${name}${reset}" >&2
     echo
     skipped=$((skipped + 1))
     unset VALUE
