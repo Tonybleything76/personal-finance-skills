@@ -1,4 +1,5 @@
 import { Configuration, PlaidApi, PlaidEnvironments } from 'plaid'
+import { resolveSecret } from 'finance-core/credentials'
 
 export interface PlaidConfig {
   readonly clientId: string
@@ -9,15 +10,24 @@ export interface PlaidConfig {
   readonly countryCodes: readonly string[]
 }
 
-function resolveEnvVar(envVarName: string, label: string): string {
-  const value = process.env[envVarName]
-  if (!value) {
+/**
+ * Look up an API credential.
+ *
+ * Delegates to finance-core, which reads the macOS Keychain first and the
+ * environment second, so a stray export cannot shadow the stored credential.
+ * The name is unchanged — the same PLAID_CLIENT_ID / PLAID_SECRET labels are
+ * now Keychain account names as well as env var names.
+ */
+function resolveEnvVar(credentialName: string, label: string): string {
+  try {
+    return resolveSecret(credentialName)
+  } catch (err) {
     throw new Error(
-      `Missing environment variable "${envVarName}" for ${label}. ` +
-      `Set it or update the plaidClientIdEnv/plaidSecretEnv config.`
+      `Missing credential "${credentialName}" for ${label}. ` +
+      `Store it with: scripts/set-credential.sh ${credentialName}`,
+      { cause: err }
     )
   }
-  return value
 }
 
 function resolveBasePath(env: PlaidConfig['env']): string {

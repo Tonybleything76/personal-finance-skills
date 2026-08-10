@@ -64,6 +64,62 @@ export function readEnv(credentialName: string): string | null {
 }
 
 /**
+ * Write a secret to the macOS login Keychain, replacing any existing value.
+ *
+ * Used for credentials the system obtains at runtime rather than from the user
+ * — chiefly OAuth-style access tokens, which arrive from an exchange call and
+ * must be persisted somewhere they will not end up in a log or a transcript.
+ *
+ * The value is passed to `security` as an argv element rather than through a
+ * shell, so it is never parsed by a shell and never appears in shell history.
+ * It is briefly visible in this process's own argv; that is a deliberate
+ * trade against the alternative of writing it to a temporary file.
+ */
+export function writeKeychain(credentialName: string, value: string): void {
+  if (value.length === 0) {
+    throw new CredentialError(credentialName, `Refusing to store an empty value for ${credentialName}`)
+  }
+
+  try {
+    execFileSync(
+      "security",
+      [
+        "add-generic-password",
+        "-s", KEYCHAIN_SERVICE,
+        "-a", credentialName,
+        "-w", value,
+        "-U", // update in place rather than failing on an existing item
+        "-l", `${KEYCHAIN_SERVICE}: ${credentialName}`,
+      ],
+      { stdio: ["ignore", "ignore", "ignore"] }
+    )
+  } catch {
+    // The thrown error could carry the argv, and the argv carries the secret.
+    // Replace it with one that cannot.
+    throw new CredentialError(
+      credentialName,
+      `Failed to write ${credentialName} to the Keychain (service "${KEYCHAIN_SERVICE}")`
+    )
+  }
+}
+
+/**
+ * Remove a secret from the Keychain. Returns true if an item was deleted.
+ */
+export function deleteKeychain(credentialName: string): boolean {
+  try {
+    execFileSync(
+      "security",
+      ["delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", credentialName],
+      { stdio: ["ignore", "ignore", "ignore"] }
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Resolve a credential by name, or throw if it cannot be found.
  *
  * Precedence is Keychain first, environment second. The secure store is

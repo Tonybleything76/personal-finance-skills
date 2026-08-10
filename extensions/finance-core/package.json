@@ -4,6 +4,13 @@
   "description": "Canonical financial data layer for the personal finance skill ecosystem",
   "type": "module",
   "main": "src/index.ts",
+  "comment:exports": "Credential resolution is shared with the other extensions so the Keychain logic lives in exactly one place. Only this subpath is public; the storage and tool internals stay private.",
+  "exports": {
+    "./credentials": {
+      "types": "./dist/credentials.d.ts",
+      "default": "./dist/credentials.js"
+    }
+  },
   "openclaw": {
     "extensions": [
       "./src/index.ts"
