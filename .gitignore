@@ -15,6 +15,13 @@
 **/.env
 **/.env.*
 
+# financial data — never commit. This repo is public, and the store holds
+# balances, transactions, and SSNs parsed from W-2s and 1040s. The default
+# storage path is outside the repo (~/.finance-data), so this is a guard
+# against a config ever pointing storageDir somewhere repo-relative.
+**/finance-data/
+**/.finance-data/
+
 # OS/editor
 .DS_Store
 .vscode/

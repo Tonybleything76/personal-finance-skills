@@ -6,6 +6,7 @@ import type {
   PolicyCondition,
   PolicyRule,
 } from "../types.js"
+import { MY_POLICY_RULES, ALLOW_UNMATCHED_ACTIONS } from "../policy/my-rules.js"
 
 export const policyCheckTool = {
   name: "finance_policy_check",
@@ -32,50 +33,80 @@ export const policyCheckTool = {
 
   createHandler(store: FinanceStore) {
     return async (input: PolicyCheckInput): Promise<PolicyCheckResult> => {
-      const rules = store.getPolicyRules()
+      // Baseline rules come from code, not storage, so a corrupted or deleted
+      // data directory cannot silently remove the safety rules. Rules added to
+      // the store layer on top of them.
+      const rules = [...MY_POLICY_RULES, ...store.getPolicyRules()]
       const applicableRules = rules.filter(
         (rule) => rule.isActive && rule.actionType === input.actionType
       )
 
-      if (applicableRules.length === 0) {
-        return {
-          allowed: true,
-          reasonCodes: ["no_rules_configured"],
-          matchedRules: [],
-          requiredApprovals: ["none"],
-        }
-      }
-
       const matchedRules: string[] = []
       const reasonCodes: string[] = []
       const requiredApprovals = new Set<ApprovalLevel>()
-      let blocked = false
 
       for (const rule of applicableRules) {
-        const ruleMatches = evaluateRule(rule, input.candidateAction)
-        if (ruleMatches) {
+        if (evaluateRule(rule, input.candidateAction)) {
           matchedRules.push(rule.id)
           reasonCodes.push(`rule:${rule.name}`)
           requiredApprovals.add(rule.requiredApproval)
-
-          if (rule.requiredApproval === "advisor") {
-            blocked = true
-            reasonCodes.push("requires_advisor_approval")
-          }
         }
       }
 
-      const approvalList = Array.from(requiredApprovals)
-      const needsUserApproval = approvalList.includes("user") || approvalList.includes("advisor")
+      // No rule spoke to this action. The default decides — and under
+      // fail-closed, silence means no. This covers both "no rules exist for
+      // this action type" and "rules exist but none matched", which were two
+      // separate ways an action could previously slip through as allowed.
+      if (matchedRules.length === 0) {
+        return ALLOW_UNMATCHED_ACTIONS
+          ? {
+              allowed: true,
+              reasonCodes: ["no_matching_rule", "allowed_by_default"],
+              matchedRules: [],
+              requiredApprovals: ["none"],
+            }
+          : {
+              allowed: false,
+              reasonCodes: ["no_matching_rule", "denied_by_default"],
+              matchedRules: [],
+              requiredApprovals: ["user"],
+            }
+      }
+
+      // The most restrictive matched rule wins. Previously a permissive rule
+      // matching alongside a restrictive one flipped the result to allowed.
+      const strictest = strictestApproval(requiredApprovals)
+      if (strictest === "advisor") {
+        reasonCodes.push("requires_advisor_approval")
+      }
 
       return {
-        allowed: !blocked && (!needsUserApproval || approvalList.includes("none")),
+        allowed: strictest === "none",
         reasonCodes,
         matchedRules,
-        requiredApprovals: approvalList.length > 0 ? approvalList : ["none"],
+        requiredApprovals: Array.from(requiredApprovals).sort(
+          (a, b) => APPROVAL_RANK[b] - APPROVAL_RANK[a]
+        ),
       }
     }
   },
+}
+
+/** Ordered least to most restrictive. Used to pick the winning approval level. */
+const APPROVAL_RANK: Record<ApprovalLevel, number> = {
+  none: 0,
+  user: 1,
+  advisor: 2,
+}
+
+function strictestApproval(levels: ReadonlySet<ApprovalLevel>): ApprovalLevel {
+  let strictest: ApprovalLevel = "none"
+  for (const level of levels) {
+    if (APPROVAL_RANK[level] > APPROVAL_RANK[strictest]) {
+      strictest = level
+    }
+  }
+  return strictest
 }
 
 function evaluateRule(
