@@ -120,7 +120,7 @@ echo
 entered=0
 skipped=0
 
-while IFS=$'\t' read -r name provider extension unlocks tools url note cost optional; do
+while IFS=$'\t' read -r name provider extension unlocks tools url note cost optional <&3; do
   is_stored "$name" && continue
   if $SKIP_PAID && [[ "$cost" == "paid" ]]; then
     skipped=$((skipped + 1))
@@ -138,14 +138,31 @@ while IFS=$'\t' read -r name provider extension unlocks tools url note cost opti
   echo "  ${dim}${note}  [${cost}]${reset}"
   echo
 
-  # -s silences echo so the value is not displayed as it is typed.
-  read -r -s -p "  Paste ${name} (or Enter to skip): " VALUE
+  # Read from the terminal explicitly, not from stdin.
+  #
+  # This loop is fed by the catalogue on descriptor 3 precisely so that stdin
+  # stays the terminal, but /dev/tty is stated here as well because the failure
+  # mode is silent and expensive: a `read` that consumes the loop's own input
+  # stores the next catalogue line as the credential, reports "stored", and
+  # leaves you debugging a key that was never typed.
+  read -r -s -p "  Paste ${name} (or Enter to skip): " VALUE </dev/tty
   echo
 
   if [[ -z "$VALUE" ]]; then
     echo "  ${dim}skipped${reset}"
     echo
     skipped=$((skipped + 1))
+    continue
+  fi
+
+  # No API credential contains a tab, a space, or a URL. Rejecting these is
+  # cheap insurance against anything that is plainly not a key reaching the
+  # Keychain and then being trusted as one.
+  if [[ "$VALUE" == *$'\t'* || "$VALUE" == *" "* || "$VALUE" == *"http"* ]]; then
+    echo "  ${yellow}that does not look like a credential (contains whitespace or a URL) — not stored${reset}" >&2
+    echo
+    skipped=$((skipped + 1))
+    unset VALUE
     continue
   fi
 
@@ -157,7 +174,7 @@ while IFS=$'\t' read -r name provider extension unlocks tools url note cost opti
   fi
   unset VALUE
   echo
-done < <(read_catalogue)
+done 3< <(read_catalogue)
 
 echo "────────────────────────────────────────────────────────────"
 echo "${bold}Done.${reset} ${entered} stored, ${skipped} skipped."

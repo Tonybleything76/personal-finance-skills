@@ -126,6 +126,29 @@ const checks = {
     return { ok: true, detail: "authenticated" }
   },
 
+  /**
+   * Probes whichever account ALPACA_ENV names, defaulting to paper. /v2/account
+   * is read-only and touches no orders — the point is to prove the key works,
+   * not to move anything.
+   */
+  ALPACA_API_KEY: async (key) => {
+    const secret = resolveSecretOrNull("ALPACA_API_SECRET")
+    if (!secret) return { ok: false, detail: "ALPACA_API_SECRET is not stored — the pair is needed" }
+    const live = process.env.ALPACA_ENV === "live"
+    const base = live ? "https://api.alpaca.markets" : "https://paper-api.alpaca.markets"
+    const res = await fetch(`${base}/v2/account`, {
+      headers: { "APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret },
+    })
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, detail: `rejected by the ${live ? "live" : "paper"} endpoint (HTTP ${res.status})` }
+    }
+    if (!res.ok) return { ok: false, detail: `HTTP ${res.status}` }
+    const body = await res.json()
+    return { ok: true, detail: `${live ? "LIVE" : "paper"} account ${body.status}, buying power $${body.buying_power}` }
+  },
+
+  ALPACA_API_SECRET: async () => ({ ok: true, detail: "checked as part of ALPACA_API_KEY", skip: true }),
+
   QUIVER_API_KEY: async (key) => {
     const res = await fetch("https://api.quiverquant.com/beta/live/congresstrading", {
       headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
