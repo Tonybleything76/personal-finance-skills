@@ -44,16 +44,16 @@ describe('computeAmt', () => {
     )
 
     // AMTI = 200000 + 300000 = 500000
-    // Exemption: 88100 (single, no phaseout since 500000 < 609350)
+    // Exemption: 88100 (single, no phaseout since 500000 < 626350)
     // AMT base: 500000 - 88100 = 411900
-    // TMT: 248300 * 0.26 + (411900 - 248300) * 0.28
-    //     = 64558 + 45808 = 110366
-    // AMT = 110366 - 35000 = 75366
+    // TMT: 239100 * 0.26 + (411900 - 239100) * 0.28
+    //     = 62166 + 48384 = 110550
+    // AMT = 110550 - 35000 = 75550
     expect(result.amti).toBe(500000)
     expect(result.reducedExemption).toBe(88100)
     expect(result.amtBase).toBe(411900)
-    expect(result.tentativeMinimumTax).toBeCloseTo(110366, 0)
-    expect(result.alternativeMinimumTax).toBeCloseTo(75366, 0)
+    expect(result.tentativeMinimumTax).toBeCloseTo(110550, 0)
+    expect(result.alternativeMinimumTax).toBeCloseTo(75550, 0)
     expect(result.isSubjectToAmt).toBe(true)
   })
 
@@ -85,11 +85,11 @@ describe('computeAmt', () => {
     )
 
     // AMTI = 700000 + 10000 = 710000
-    // Excess over phaseout: 710000 - 609350 = 100650
-    // Reduction: 100650 * 0.25 = 25162.50
-    // Reduced exemption: 88100 - 25162.50 = 62937.50
+    // Excess over phaseout: 710000 - 626350 = 83650
+    // Reduction: 83650 * 0.25 = 20912.50
+    // Reduced exemption: 88100 - 20912.50 = 67187.50
     expect(result.amti).toBe(710000)
-    expect(result.reducedExemption).toBeCloseTo(62937.50, 0)
+    expect(result.reducedExemption).toBeCloseTo(67187.50, 0)
     expect(result.reducedExemption).toBeLessThan(result.exemptionAmount)
   })
 
@@ -105,8 +105,8 @@ describe('computeAmt', () => {
     )
 
     // AMTI = 1500000 + 10000 = 1510000
-    // Excess: 1510000 - 609350 = 900650
-    // Reduction: 900650 * 0.25 = 225162.50 > 88100
+    // Excess: 1510000 - 626350 = 883650
+    // Reduction: 883650 * 0.25 = 220912.50 > 88100
     // Reduced exemption: max(0, 88100 - 225162.50) = 0
     expect(result.reducedExemption).toBe(0)
     expect(result.amtBase).toBe(result.amti)
@@ -146,7 +146,7 @@ describe('computeAmt', () => {
     expect(hohResult.exemptionAmount).toBe(singleResult.exemptionAmount)
   })
 
-  it('uses lower bracket threshold for MFS ($124,150)', () => {
+  it('uses lower bracket threshold for MFS ($119,550)', () => {
     const mfsResult = computeAmt(
       buildInput({
         filingStatus: 'married_filing_separately',
@@ -157,12 +157,12 @@ describe('computeAmt', () => {
     )
 
     // AMTI = 400000 + 200000 = 600000
-    // Exemption: 68500 (no phaseout since 600000 < 609350)
+    // Exemption: 68500 (no phaseout since 600000 < 626350)
     // AMT base: 600000 - 68500 = 531500
-    // TMT: 124150 * 0.26 + (531500 - 124150) * 0.28
-    //     = 32279 + 114058 = 146337
+    // TMT: 119550 * 0.26 + (531500 - 119550) * 0.28
+    //     = 31083 + 115346 = 146429
     expect(mfsResult.amtBase).toBe(531500)
-    expect(mfsResult.tentativeMinimumTax).toBeCloseTo(146337, 0)
+    expect(mfsResult.tentativeMinimumTax).toBeCloseTo(146429, 0)
   })
 
   // ── 26%/28% bracket boundary ───────────────────────────────────────
@@ -176,7 +176,7 @@ describe('computeAmt', () => {
     )
 
     // AMTI = 250000
-    // AMT base = 250000 - 88100 = 161900 (< 248300)
+    // AMT base = 250000 - 88100 = 161900 (< 239100)
     // TMT = 161900 * 0.26 = 42094
     expect(result.amtBase).toBe(161900)
     expect(result.tentativeMinimumTax).toBe(42094)
@@ -193,9 +193,9 @@ describe('computeAmt', () => {
 
     // AMTI = 500000 + 100000 = 600000
     // AMT base = 600000 - 88100 = 511900
-    // TMT = 248300 * 0.26 + (511900 - 248300) * 0.28
-    //     = 64558 + 73808 = 138366
-    expect(result.tentativeMinimumTax).toBeCloseTo(138366, 0)
+    // TMT = 239100 * 0.26 + (511900 - 239100) * 0.28
+    //     = 62166 + 76384 = 138550
+    expect(result.tentativeMinimumTax).toBeCloseTo(138550, 0)
   })
 
   // ── Zero AMT adjustments ───────────────────────────────────────────
@@ -236,16 +236,16 @@ describe('computeAmt', () => {
     )
 
     // AMTI = 400000 + 30000 + 15000 + 200000 + 5000 = 650000
-    // Excess over phaseout: 650000 - 609350 = 40650
-    // Reduction: 40650 * 0.25 = 10162.50
-    // Reduced exemption: 88100 - 10162.50 = 77937.50
-    // AMT base: 650000 - 77937.50 = 572062.50
-    // TMT: 248300 * 0.26 + (572062.50 - 248300) * 0.28
-    //     = 64558 + 90653.50 = 155211.50
-    // AMT: 155211.50 - 90000 = 65211.50
+    // Excess over phaseout: 650000 - 626350 = 23650
+    // Reduction: 23650 * 0.25 = 5912.50
+    // Reduced exemption: 88100 - 5912.50 = 82187.50
+    // AMT base: 650000 - 82187.50 = 567812.50
+    // TMT: 239100 * 0.26 + (567812.50 - 239100) * 0.28
+    //     = 62166 + 92039.50 = 154205.50
+    // AMT: 154205.50 - 90000 = 64205.50
     expect(result.amti).toBe(650000)
-    expect(result.reducedExemption).toBeCloseTo(77937.50, 0)
-    expect(result.alternativeMinimumTax).toBeCloseTo(65211.50, 0)
+    expect(result.reducedExemption).toBeCloseTo(82187.50, 0)
+    expect(result.alternativeMinimumTax).toBeCloseTo(64205.50, 0)
     expect(result.isSubjectToAmt).toBe(true)
   })
 
@@ -256,8 +256,9 @@ describe('computeAmt', () => {
     const mfj = computeAmt(buildInput({ filingStatus: 'married_filing_jointly' }))
     const mfs = computeAmt(buildInput({ filingStatus: 'married_filing_separately' }))
 
-    expect(single.exemptionPhaseoutStart).toBe(609350)
-    expect(mfj.exemptionPhaseoutStart).toBe(1218700)
-    expect(mfs.exemptionPhaseoutStart).toBe(609350)
+    // 2025 figures per the IRS Instructions for Form 6251.
+    expect(single.exemptionPhaseoutStart).toBe(626350)
+    expect(mfj.exemptionPhaseoutStart).toBe(1252700)
+    expect(mfs.exemptionPhaseoutStart).toBe(626350)
   })
 })

@@ -8,13 +8,53 @@
 
 import type { FilingStatus, TaxBracket } from '../types.js'
 
+// ─── Supported Tax Year ──────────────────────────────────────────────
+
+/**
+ * The only tax year these constants describe.
+ *
+ * Every rate, threshold, and cap in this engine is hardcoded for this year.
+ * Nothing selects constants by year, so a request for any other year would be
+ * answered with these figures — silently, and wrongly. assertSupportedTaxYear
+ * makes that a refusal instead.
+ */
+export const SUPPORTED_TAX_YEAR = 2025
+
+export class UnsupportedTaxYearError extends Error {
+  constructor(requestedYear: number) {
+    super(
+      `Tax year ${requestedYear} is not supported. This engine has ${SUPPORTED_TAX_YEAR} ` +
+      `rates, brackets, and thresholds built in and does not select constants by year, ` +
+      `so computing ${requestedYear} would return ${SUPPORTED_TAX_YEAR} figures under a ` +
+      `${requestedYear} label. Re-run with taxYear ${SUPPORTED_TAX_YEAR}, or add ` +
+      `${requestedYear} constants first.`
+    )
+    this.name = "UnsupportedTaxYearError"
+  }
+}
+
+export function assertSupportedTaxYear(taxYear: unknown): void {
+  if (typeof taxYear !== "number" || !Number.isFinite(taxYear)) return
+  if (taxYear !== SUPPORTED_TAX_YEAR) throw new UnsupportedTaxYearError(taxYear)
+}
+
 // ─── 2025 Standard Deductions ────────────────────────────────────────
 
+/**
+ * Standard deduction, tax year 2025.
+ *
+ * These are the One Big Beautiful Bill Act figures, which superseded the
+ * $15,000 / $30,000 / $22,500 published in Rev. Proc. 2024-40 before the Act
+ * passed. An engine carrying the pre-Act numbers understates the deduction by
+ * $750 (single) to $1,500 (MFJ) on every return.
+ *
+ * Source: IRS, "Working Families Tax Cuts — Individuals and workers".
+ */
 const STANDARD_DEDUCTIONS: Record<FilingStatus, number> = {
-  single: 15000,
-  married_filing_jointly: 30000,
-  married_filing_separately: 15000,
-  head_of_household: 22500,
+  single: 15750,
+  married_filing_jointly: 31500,
+  married_filing_separately: 15750,
+  head_of_household: 23625,
 }
 
 export function getStandardDeduction(status: FilingStatus): number {

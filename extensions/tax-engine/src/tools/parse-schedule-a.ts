@@ -3,7 +3,8 @@
  * Parses raw Schedule A (itemized deductions) data into structured form.
  */
 
-import type { ScheduleA, ParseFormInput, ParseFormOutput } from '../types.js'
+import type { ScheduleA, ParseFormInput, ParseFormOutput, FilingStatus } from '../types.js'
+import { computeSaltCap } from '../calculators/salt-cap.js'
 
 function readNum(raw: Record<string, unknown>, ...keys: ReadonlyArray<string>): number {
   for (const key of keys) {
@@ -12,7 +13,22 @@ function readNum(raw: Record<string, unknown>, ...keys: ReadonlyArray<string>): 
   return 0
 }
 
-const SALT_CAP = 10000
+const FILING_STATUSES: ReadonlyArray<FilingStatus> = [
+  'single',
+  'married_filing_jointly',
+  'married_filing_separately',
+  'head_of_household',
+]
+
+/**
+ * Filing status is not part of the shared parse-form input, so it is read from
+ * rawData when present. It only matters for the married-filing-separately SALT
+ * figures; anything else falls back to the non-MFS cap.
+ */
+function readFilingStatus(raw: Record<string, unknown>): FilingStatus {
+  const value = raw.filingStatus ?? raw.filing_status
+  return FILING_STATUSES.includes(value as FilingStatus) ? (value as FilingStatus) : 'single'
+}
 
 function computeMedicalThreshold(agi: number): number {
   return agi * 0.075
@@ -29,10 +45,29 @@ export function parseScheduleA(input: ParseFormInput): ParseFormOutput<ScheduleA
   const deductibleMedical = Math.max(0, medicalAndDentalExpenses - medicalThreshold)
 
   const stateAndLocalTaxes = readNum(rawData, 'stateAndLocalTaxes', 'state_and_local_taxes')
-  const saltDeductionCapped = Math.min(stateAndLocalTaxes, SALT_CAP)
+  // MAGI drives the SALT phasedown; AGI stands in for it when MAGI is absent,
+  // which is exact for most filers. See calculators/salt-cap.ts.
+  const magi = readNum(rawData, 'magi', 'modified_adjusted_gross_income') || agi
+  const saltCap = computeSaltCap(magi, readFilingStatus(rawData))
+  const saltDeductionCapped = Math.min(stateAndLocalTaxes, saltCap.cap)
 
-  if (stateAndLocalTaxes > SALT_CAP) {
-    warnings.push(`SALT deduction capped at $${SALT_CAP} (reported: $${stateAndLocalTaxes})`)
+  if (stateAndLocalTaxes > saltCap.cap) {
+    warnings.push(
+      `SALT deduction capped at $${saltCap.cap} (reported: $${stateAndLocalTaxes})`
+    )
+  }
+
+  if (saltCap.isPhasedDown) {
+    warnings.push(
+      `SALT cap reduced from $${saltCap.baseCap} to $${saltCap.cap} — income above ` +
+      `$${saltCap.phaseoutStart} phases the cap down by 30 cents per dollar`
+    )
+  }
+
+  if (saltCap.isPhasedDown && magi === agi) {
+    warnings.push(
+      'SALT phasedown computed from AGI because MAGI was not supplied; pass "magi" if they differ'
+    )
   }
 
   const homeInterest = readNum(rawData, 'homeInterest', 'home_interest', 'home_mortgage_interest')

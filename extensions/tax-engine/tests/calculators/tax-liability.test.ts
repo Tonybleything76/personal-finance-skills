@@ -87,8 +87,8 @@ describe('estimateTaxLiability', () => {
 
   it('uses standard deduction when no itemized', () => {
     const result = estimateTaxLiability(2025, 'single', baseIncome)
-    // Taxable = 100,000 - 15,000 standard deduction = 85,000
-    expect(result.taxableOrdinaryIncome).toBe(85000)
+    // Taxable = 100,000 - 15,750 standard deduction = 84,250
+    expect(result.taxableOrdinaryIncome).toBe(84250)
   })
 
   it('uses itemized deductions when larger', () => {
@@ -166,7 +166,7 @@ describe('estimateTaxLiability', () => {
   it('handles married filing jointly standard deduction', () => {
     const result = estimateTaxLiability(2025, 'married_filing_jointly', baseIncome)
 
-    // MFJ standard deduction is $30,000
-    expect(result.taxableOrdinaryIncome).toBe(70000) // 100k - 30k
+    // MFJ standard deduction is $31,500
+    expect(result.taxableOrdinaryIncome).toBe(68500) // 100k - 31.5k
   })
 })
