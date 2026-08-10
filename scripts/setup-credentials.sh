@@ -48,6 +48,38 @@ for arg in "$@"; do
   esac
 done
 
+# Validate the names given on the command line before doing anything else.
+#
+# The arguments here are credential NAMES. Pasting a credential VALUE is an
+# easy mistake to make and a costly one: arguments land in shell history, in
+# `ps` output, and in any transcript of the session. Anything that is not a
+# known name is refused, and something that looks like a secret is called out
+# as such rather than reported as a generic unknown option.
+validate_names() {
+  [[ ${#ONLY[@]} -eq 0 ]] && return 0
+  local known bad=0 n
+  known=$(read_catalogue | cut -f1)
+  for n in "${ONLY[@]}"; do
+    if grep -qxF "$n" <<<"$known"; then continue; fi
+    bad=1
+    if [[ "$n" =~ ^[A-Za-z0-9_-]{16,}$ && ! "$n" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
+      echo "${yellow}That looks like a credential VALUE, not a name.${reset}" >&2
+      echo >&2
+      echo "  Nothing was stored, but the value is now in your shell history and in" >&2
+      echo "  any log of this session. Rotate it at the provider, then re-run with the" >&2
+      echo "  credential's NAME — the script will prompt you for the value privately:" >&2
+      echo >&2
+      echo "    $0 PLAID_SECRET" >&2
+    else
+      echo "${yellow}Unknown credential: ${n}${reset}" >&2
+      echo "  Known names:" >&2
+      sed 's/^/    /' <<<"$known" >&2
+    fi
+    echo >&2
+  done
+  [[ $bad -eq 0 ]]
+}
+
 # Is this credential one the user asked for? With no names given, all of them.
 wanted() {
   [[ ${#ONLY[@]} -eq 0 ]] && return 0
@@ -60,6 +92,7 @@ if [[ ! -f "$CATALOGUE" ]]; then
   echo "Missing catalogue: $CATALOGUE" >&2
   exit 1
 fi
+
 
 # `security find-generic-password` exits non-zero when the item is absent, so
 # its exit status is the presence check. -w prints the value; redirect it away,
@@ -90,6 +123,11 @@ for c in data["credentials"]:
     ]))
 PY
 }
+
+# Checked before the status table prints, so a mistyped secret is answered
+# immediately rather than after a screen of output. Must come after
+# read_catalogue is defined, since validation reads the catalogue.
+validate_names || exit 1
 
 # ── Status ──────────────────────────────────────────────────────────
 
@@ -124,7 +162,12 @@ $STATUS_ONLY && exit 0
 
 if [[ ! -t 0 ]]; then
   echo "${yellow}This needs a real terminal to read values without echoing them.${reset}" >&2
-  echo "Open Terminal.app and run:  ${REPO_ROOT}/scripts/setup-credentials.sh" >&2
+  echo >&2
+  echo "Open Terminal.app (Cmd+Space, type Terminal) and run:" >&2
+  echo >&2
+  echo "  ${REPO_ROOT}/scripts/setup-credentials.sh${ONLY[*]:+ ${ONLY[*]}}" >&2
+  echo >&2
+  echo "${dim}Do not pass the value itself — the script prompts for it with echo off.${reset}" >&2
   exit 1
 fi
 
