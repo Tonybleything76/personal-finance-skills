@@ -100,7 +100,13 @@ if [[ -z "$VALUE" ]]; then
 fi
 
 # -U updates an existing item instead of erroring on duplicate.
-# -w takes the value on stdin's behalf without it appearing in `ps`.
+#
+# The value goes to `security` as an argv element, so it IS briefly visible in
+# `ps` to other processes of this same user for the life of the call. `-w` with
+# no value would prompt instead and keep it off argv, but it only does so on a
+# TTY it owns, and it swallows the next flag as the value when one follows —
+# there is no piping around it. The alternatives are worse: a here-doc or a temp
+# file puts the secret on disk. Accepted deliberately, for a single-user Mac.
 security add-generic-password \
   -s "$SERVICE" \
   -a "$NAME" \

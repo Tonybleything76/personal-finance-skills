@@ -452,11 +452,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 async function main(): Promise<void> {
   const transport = new StdioServerTransport()
   await server.connect(transport)
+  // The banner must not decide whether the server runs. A Keychain locked at
+  // launch (a launchd start before login, say) may well be unlocked by the time
+  // a tool is actually called, so report it and come up anyway — the tools
+  // themselves still refuse to guess.
+  let connections: string
+  try {
+    connections = `${listHandles().length} linked connection(s)`
+  } catch (error) {
+    connections = `linked connections unknown (${(error as Error).message})`
+  }
   // stdout is the MCP channel — logging there corrupts the protocol.
-  console.error(
-    `plaid-connect MCP server ready — ${registry.length} tools, ` +
-    `${listHandles().length} linked connection(s)`
-  )
+  console.error(`plaid-connect MCP server ready — ${registry.length} tools, ${connections}`)
 }
 
 main().catch((error) => {

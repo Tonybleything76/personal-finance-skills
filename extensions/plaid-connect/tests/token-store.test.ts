@@ -4,9 +4,17 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 // login keychain. What is under test is the handle-to-token indirection, not
 // Apple's `security` binary.
 const store = vi.hoisted(() => new Map<string, string>())
+// Simulates a Keychain that cannot be consulted at all — locked, or ACL denied
+// — as distinct from one that is simply empty.
+const keychain = vi.hoisted(() => ({ available: true }))
 
 vi.mock("finance-core/credentials", () => ({
-  readKeychain: (name: string) => store.get(name) ?? null,
+  readKeychain: (name: string) => (keychain.available ? store.get(name) ?? null : null),
+  readKeychainResult: (name: string) => {
+    if (!keychain.available) return { value: null, reason: "unavailable" }
+    const v = store.get(name)
+    return v === undefined ? { value: null, reason: "absent" } : { value: v, reason: null }
+  },
   writeKeychain: (name: string, value: string) => {
     if (value.length === 0) throw new Error("empty")
     store.set(name, value)
@@ -19,10 +27,40 @@ vi.mock("finance-core/credentials", () => ({
   },
 }))
 
-const { storeToken, resolveToken, listHandles, forgetToken, assertValidHandle, UnknownHandleError } =
-  await import("../src/token-store.js")
+const {
+  storeToken,
+  resolveToken,
+  listHandles,
+  forgetToken,
+  assertValidHandle,
+  UnknownHandleError,
+  KeychainUnavailableError,
+} = await import("../src/token-store.js")
 
-beforeEach(() => store.clear())
+beforeEach(() => {
+  store.clear()
+  keychain.available = true
+})
+
+describe("an unreadable Keychain is not an empty one", () => {
+  it("throws rather than reporting zero connections", () => {
+    storeToken("chase-checking", "access-sandbox-1")
+    keychain.available = false
+    // The bug this guards: returning [] here renders as "0 linked accounts",
+    // which is indistinguishable from the truth and sends the reader off to
+    // re-link accounts that were never lost.
+    expect(() => listHandles()).toThrow(KeychainUnavailableError)
+  })
+
+  it("still returns [] when the Keychain is readable and genuinely empty", () => {
+    expect(listHandles()).toEqual([])
+  })
+
+  it("names the lock as the cause, not the accounts", () => {
+    keychain.available = false
+    expect(() => listHandles()).toThrow(/locked|denied/i)
+  })
+})
 
 describe("handle validation", () => {
   it.each(["chase-checking", "amex", "a", "bank-1-2"])("accepts %s", (h) => {

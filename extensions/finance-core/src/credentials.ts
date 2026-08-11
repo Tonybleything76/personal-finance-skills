@@ -30,26 +30,54 @@ export class CredentialError extends Error {
   }
 }
 
+/** Why a Keychain read produced no value. */
+export type KeychainAbsenceReason =
+  /** The Keychain was consulted and holds no such item. */
+  | "absent"
+  /** The Keychain could not be consulted: locked, ACL denied, `security` missing. */
+  | "unavailable"
+
+export type KeychainRead =
+  | { value: string; reason: null }
+  | { value: null; reason: KeychainAbsenceReason }
+
 /**
- * Read a secret from the macOS login Keychain.
+ * Read a secret from the Keychain, reporting WHY when there is no value.
  *
- * Returns the stored value, or null if there is no such item. `security` exits
- * 44 when an item is absent, which execFileSync surfaces as a throw — absence
- * and failure are both "no value here", so both map to null.
+ * `security` exits 44 for "item not found" and uses other codes for real
+ * failures. Collapsing those into a single null is what lets a locked Keychain
+ * or a denied ACL prompt read back as "nothing is stored" — a caller counting
+ * results then reports a confident, wrong zero. Callers that render a count to
+ * a human need the distinction; callers that only want the value do not.
  */
-export function readKeychain(credentialName: string): string | null {
+export function readKeychainResult(credentialName: string): KeychainRead {
+  let raw: string
   try {
-    const value = execFileSync(
+    raw = execFileSync(
       "security",
       ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", credentialName, "-w"],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
     )
-    // `security -w` terminates the secret with a newline it did not store.
-    const trimmed = value.replace(/\n$/, "")
-    return trimmed.length > 0 ? trimmed : null
-  } catch {
-    return null
+  } catch (err) {
+    // A spawn failure (ENOENT) carries no status at all, which is squarely a
+    // "could not consult" rather than a "not there".
+    const status = (err as { status?: number }).status
+    return { value: null, reason: status === 44 ? "absent" : "unavailable" }
   }
+
+  // `security -w` terminates the secret with a newline it did not store.
+  const trimmed = raw.replace(/\n$/, "")
+  return trimmed.length > 0 ? { value: trimmed, reason: null } : { value: null, reason: "absent" }
+}
+
+/**
+ * Read a secret from the macOS login Keychain.
+ *
+ * Returns the stored value, or null if it could not be read for any reason.
+ * Use readKeychainResult where absence and unreadability must be told apart.
+ */
+export function readKeychain(credentialName: string): string | null {
+  return readKeychainResult(credentialName).value
 }
 
 /**

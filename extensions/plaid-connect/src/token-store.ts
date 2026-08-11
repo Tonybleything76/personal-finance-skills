@@ -14,7 +14,12 @@
  * Handles are namespaced in the Keychain to keep them from colliding with the
  * API credentials (PLAID_CLIENT_ID and friends) filed under the same service.
  */
-import { resolveSecret, writeKeychain, deleteKeychain, readKeychain } from "finance-core/credentials"
+import {
+  resolveSecret,
+  writeKeychain,
+  deleteKeychain,
+  readKeychainResult,
+} from "finance-core/credentials"
 
 /** Keychain account prefix for stored item tokens. */
 const HANDLE_PREFIX = "PLAID_TOKEN_"
@@ -51,6 +56,18 @@ function keyFor(handle: string): string {
   return `${HANDLE_PREFIX}${handle}`
 }
 
+export class KeychainUnavailableError extends Error {
+  constructor() {
+    super(
+      "Could not read the Keychain, so the set of linked connections is unknown. " +
+      "This is not the same as having none stored. The login Keychain may be locked, " +
+      "or this process may have been denied access to the " +
+      '"personal-finance-skills" service. Unlock it in Keychain Access and retry.'
+    )
+    this.name = "KeychainUnavailableError"
+  }
+}
+
 /**
  * List known handles.
  *
@@ -58,12 +75,18 @@ function keyFor(handle: string): string {
  * own item. This is an index of labels only — it holds no token material, and
  * it exists so an unknown handle can produce a useful error instead of a bare
  * "not found".
+ *
+ * Throws when the Keychain cannot be read at all. Returning [] there would be a
+ * lie with the same shape as the truth: the caller renders "0 linked accounts"
+ * and the reader concludes their accounts are gone rather than unreadable. A
+ * genuinely empty index still returns [].
  */
 export function listHandles(): string[] {
-  const raw = readKeychain(INDEX_KEY)
-  if (raw === null) return []
+  const { value, reason } = readKeychainResult(INDEX_KEY)
+  if (reason === "unavailable") throw new KeychainUnavailableError()
+  if (value === null) return []
   try {
-    const parsed: unknown = JSON.parse(raw)
+    const parsed: unknown = JSON.parse(value)
     return Array.isArray(parsed) ? parsed.filter((h): h is string => typeof h === "string") : []
   } catch {
     return []

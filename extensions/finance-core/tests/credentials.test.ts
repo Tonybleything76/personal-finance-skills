@@ -11,6 +11,7 @@ const {
   resolveSecret,
   resolveSecretOrNull,
   readKeychain,
+  readKeychainResult,
   readEnv,
   CredentialError,
   KEYCHAIN_SERVICE,
@@ -69,6 +70,50 @@ describe("readKeychain", () => {
     const [, args] = execFileSync.mock.calls[0]
     expect(args).toContain("EVIL; rm -rf /")
     expect(args.join(" ")).not.toMatch(/^sh |^bash /)
+  })
+})
+
+describe("readKeychainResult tells absence apart from unreadability", () => {
+  /** `security` failing for a reason other than "no such item". */
+  function keychainFails(err: Error) {
+    execFileSync.mockImplementation(() => {
+      throw err
+    })
+  }
+
+  it("reports a found value with no absence reason", () => {
+    keychainContains({ PLAID_SECRET: "fake-plaid-secret" })
+    expect(readKeychainResult("PLAID_SECRET")).toEqual({
+      value: "fake-plaid-secret",
+      reason: null,
+    })
+  })
+
+  it("reports exit 44 as absent", () => {
+    expect(readKeychainResult("NOT_THERE")).toEqual({ value: null, reason: "absent" })
+  })
+
+  it("reports a locked or denied Keychain as unavailable, not absent", () => {
+    // 51 is authorization-denied territory; any non-44 status means `security`
+    // could not answer the question rather than answering it "no".
+    keychainFails(Object.assign(new Error("User interaction is not allowed."), { status: 51 }))
+    expect(readKeychainResult("PLAID_SECRET")).toEqual({ value: null, reason: "unavailable" })
+  })
+
+  it("reports a missing `security` binary as unavailable", () => {
+    // A spawn failure carries a string code and no numeric status at all.
+    keychainFails(Object.assign(new Error("spawn security ENOENT"), { code: "ENOENT" }))
+    expect(readKeychainResult("PLAID_SECRET")).toEqual({ value: null, reason: "unavailable" })
+  })
+
+  it("reports an item stored empty as absent", () => {
+    keychainContains({ BLANK: "" })
+    expect(readKeychainResult("BLANK")).toEqual({ value: null, reason: "absent" })
+  })
+
+  it("keeps readKeychain collapsing every no-value case to null", () => {
+    keychainFails(Object.assign(new Error("User interaction is not allowed."), { status: 51 }))
+    expect(readKeychain("PLAID_SECRET")).toBeNull()
   })
 })
 
