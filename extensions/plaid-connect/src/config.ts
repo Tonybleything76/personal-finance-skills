@@ -39,14 +39,33 @@ function resolveBasePath(env: PlaidConfig['env']): string {
   return paths[env]
 }
 
+/**
+ * The credential name holding the secret for a given environment.
+ *
+ * Plaid issues a distinct secret per environment against a single client_id, so
+ * one `PLAID_SECRET` cannot serve both. Naming them per environment lets the
+ * sandbox and production secrets sit in the Keychain at the same time — moving
+ * to production then costs nothing, where a single shared name would mean
+ * overwriting the sandbox secret and losing the only safe place to test.
+ *
+ * There is deliberately no fallback to a bare `PLAID_SECRET`. Falling back would
+ * send a sandbox secret to the production host and surface as an opaque Plaid
+ * auth error on the first call; failing here instead names the exact credential
+ * to store.
+ */
+export function secretNameForEnv(env: PlaidConfig['env']): string {
+  return `PLAID_SECRET_${env.toUpperCase()}`
+}
+
 export function buildPlaidConfig(pluginConfig: Record<string, unknown>): PlaidConfig {
+  const env = (pluginConfig.plaidEnv as PlaidConfig['env']) ?? 'sandbox'
   const clientIdEnv = (pluginConfig.plaidClientIdEnv as string) ?? 'PLAID_CLIENT_ID'
-  const secretEnv = (pluginConfig.plaidSecretEnv as string) ?? 'PLAID_SECRET'
+  const secretEnv = (pluginConfig.plaidSecretEnv as string) ?? secretNameForEnv(env)
 
   return {
     clientId: resolveEnvVar(clientIdEnv, 'Plaid Client ID'),
-    secret: resolveEnvVar(secretEnv, 'Plaid Secret'),
-    env: (pluginConfig.plaidEnv as PlaidConfig['env']) ?? 'sandbox',
+    secret: resolveEnvVar(secretEnv, `Plaid Secret (${env})`),
+    env,
     webhookUrl: pluginConfig.webhookUrl as string | undefined,
     clientName: (pluginConfig.clientName as string) ?? 'OpenClaw Finance',
     countryCodes: (pluginConfig.countryCodes as string[]) ?? ['US'],
