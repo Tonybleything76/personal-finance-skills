@@ -35,9 +35,12 @@ export async function getRecurring(
   const input = GetRecurringInput.parse(rawInput)
 
   try {
+    // Plaid rejects an empty account_ids array outright ("must be a non-empty
+    // array of valid account ids"), so the field is omitted rather than sent
+    // empty when the caller does not narrow the request.
     const response = await client.transactionsRecurringGet({
       access_token: input.accessToken,
-      account_ids: input.accountIds ?? [],
+      ...(input.accountIds?.length ? { account_ids: input.accountIds } : {}),
     })
 
     return {

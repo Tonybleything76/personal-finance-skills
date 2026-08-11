@@ -27,6 +27,7 @@ import {
 import type { PlaidApi } from "plaid"
 
 import { buildPlaidConfig, createPlaidClient, type PlaidConfig } from "./config.js"
+import { isPlaidToolError } from "./types.js"
 import { storeToken, resolveToken, listHandles, forgetToken } from "./token-store.js"
 
 import { createLinkToken } from "./tools/create-link-token.js"
@@ -431,7 +432,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   } catch (error) {
     // Returned as content rather than thrown, so the model can react to the
     // failure instead of the call dying at the transport layer.
-    const message = error instanceof Error ? error.message : String(error)
+    //
+    // formatPlaidError returns a plain object, not an Error, so `String(error)`
+    // would render every Plaid API failure as "[object Object]" and discard the
+    // error code that says what actually went wrong.
+    const message = isPlaidToolError(error)
+      ? `${error.errorType}/${error.errorCode}: ${error.errorMessage}` +
+        (error.requestId ? ` (request ${error.requestId})` : "")
+      : error instanceof Error
+        ? error.message
+        : JSON.stringify(error)
     return {
       content: [{ type: "text" as const, text: `Tool ${request.params.name} failed: ${message}` }],
       isError: true,
