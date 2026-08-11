@@ -5,7 +5,32 @@ import { z } from 'zod'
 export const CreateLinkTokenInput = z.object({
   userId: z.string().min(1),
   products: z.array(z.string()).min(1),
+  /**
+   * Products consented to now but activated later. Unlike `products`, these do
+   * not filter out institutions that lack them, and they can be switched on
+   * without putting the user through Link a second time.
+   */
+  additionalConsentedProducts: z.array(z.string()).optional(),
   redirectUri: z.string().url().optional(),
+  /**
+   * Ask Plaid to host the Link UI and return a URL. Required in practice for
+   * OAuth institutions unless you run your own HTTPS redirect endpoint.
+   */
+  hostedLink: z.boolean().optional(),
+})
+
+/**
+ * Finish a Hosted Link session: read its result, exchange the public token, and
+ * store the access token under `handle`.
+ *
+ * Deliberately one step. Splitting it would mean handing the public token back
+ * to the caller, putting a bank-linking credential into the transcript — the
+ * same leak the handle indirection exists to prevent.
+ */
+export const CompleteLinkInput = z.object({
+  userId: z.string().min(1),
+  linkToken: z.string().min(1),
+  handle: z.string().min(1),
 })
 
 export const ExchangeTokenInput = z.object({
@@ -67,6 +92,16 @@ export interface CreateLinkTokenOutput {
   readonly linkToken: string
   readonly expiresAt: string
   readonly requestId: string
+  /** Present only when `hostedLink` was requested. Open this in a browser. */
+  readonly hostedLinkUrl?: string
+}
+
+export interface CompleteLinkOutput {
+  readonly itemId: string
+  readonly accessTokenRef: string
+  readonly handle: string
+  readonly institution?: string
+  readonly accountCount: number
 }
 
 export interface ExchangeTokenOutput {
@@ -293,6 +328,20 @@ export function isPlaidToolError(value: unknown): value is PlaidToolError {
     (value as PlaidToolError).error === true &&
     typeof (value as PlaidToolError).errorMessage === 'string'
   )
+}
+
+/**
+ * Whether an error actually came back from the Plaid API.
+ *
+ * Tools call storage and other local code inside the same `try` that wraps the
+ * API call, so a Keychain failure would otherwise be reshaped into a Plaid
+ * error with `errorType: UNKNOWN` — sending you to debug credentials while the
+ * real fault is on this machine. Only errors carrying a Plaid error envelope
+ * should be reformatted; everything else must propagate unchanged.
+ */
+export function isPlaidApiError(err: unknown): boolean {
+  const data = (err as { response?: { data?: { error_type?: string } } })?.response?.data
+  return typeof data?.error_type === 'string'
 }
 
 export function formatPlaidError(err: unknown): PlaidToolError {

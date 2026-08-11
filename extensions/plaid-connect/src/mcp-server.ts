@@ -31,6 +31,7 @@ import { storeToken, resolveToken, listHandles, forgetToken } from "./token-stor
 
 import { createLinkToken } from "./tools/create-link-token.js"
 import { exchangeToken } from "./tools/exchange-token.js"
+import { completeLink } from "./tools/complete-link.js"
 import { getAccounts } from "./tools/get-accounts.js"
 import { getTransactions } from "./tools/get-transactions.js"
 import { getInvestments } from "./tools/get-investments.js"
@@ -105,7 +106,9 @@ const registry: readonly ToolEntry[] = [
   {
     name: "plaid_create_link_token",
     description:
-      "Initialize Plaid Link for account connection. Returns a link_token for the client-side Plaid Link flow.",
+      "Initialize Plaid Link for account connection. Set hostedLink true to get a hostedLinkUrl the " +
+      "user opens in a browser — required in practice for OAuth banks unless you host your own HTTPS " +
+      "redirect endpoint. Finish the flow with plaid_complete_link.",
     input_schema: {
       type: "object",
       additionalProperties: false,
@@ -114,15 +117,66 @@ const registry: readonly ToolEntry[] = [
         products: {
           type: "array",
           items: { type: "string" },
-          description: "Plaid products to enable (e.g. transactions, investments, liabilities)",
+          description:
+            "Products to initialize now, e.g. transactions or investments. These cannot be removed " +
+            "from the Item later, and Link hides any institution that does not support all of them.",
+        },
+        additionalConsentedProducts: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Products consented to now but activated later. These do not filter institutions and " +
+            "can be enabled without sending the user through Link again.",
         },
         redirectUri: { type: "string", description: "OAuth redirect URI (optional)" },
+        hostedLink: {
+          type: "boolean",
+          description: "Ask Plaid to host the Link UI and return hostedLinkUrl.",
+        },
       },
       required: ["userId", "products"],
     },
     handler: async (input) => {
       const { client, config } = getClient()
       return createLinkToken(client, config, input)
+    },
+  },
+
+  {
+    name: "plaid_complete_link",
+    description:
+      "Finish a hosted Link session after the user has completed it in their browser, and store the " +
+      "connection under a handle. Returns the item ID and a hash reference — never a token. Run this " +
+      "after plaid_create_link_token with hostedLink true.",
+    input_schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        userId: { type: "string", description: "Unique user identifier" },
+        linkToken: {
+          type: "string",
+          description: "The link_token returned by plaid_create_link_token.",
+        },
+        handle: {
+          type: "string",
+          pattern: "^[a-z0-9][a-z0-9-]{0,63}$",
+          description:
+            'Name to store this connection under, e.g. "chase-checking". Lowercase letters, digits ' +
+            "and hyphens. Reusing an existing handle replaces that connection.",
+        },
+      },
+      required: ["userId", "linkToken", "handle"],
+    },
+    handler: async (input) => {
+      const { handle } = input as { handle?: unknown }
+      if (typeof handle !== "string") {
+        throw new Error('Missing required "handle" — the name to store this connection under.')
+      }
+      const { client } = getClient()
+      const result = await completeLink(client, input, (accessToken) => {
+        storeToken(handle, accessToken)
+      })
+      return { ...result, storedIn: "keychain" }
     },
   },
 

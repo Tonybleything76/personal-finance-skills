@@ -1,6 +1,11 @@
 import type { PlaidApi } from 'plaid'
 import { createHash } from 'node:crypto'
-import { ExchangeTokenInput, type ExchangeTokenOutput, formatPlaidError } from '../types.js'
+import {
+  ExchangeTokenInput,
+  type ExchangeTokenOutput,
+  formatPlaidError,
+  isPlaidApiError,
+} from '../types.js'
 
 /**
  * Exchange a Plaid Link public token for a permanent access token.
@@ -43,6 +48,9 @@ export async function exchangeToken(
       requestId: response.data.request_id,
     }
   } catch (err) {
+    // `onAccessToken` runs inside this try, so a Keychain failure lands here.
+    // Reshaping it as a Plaid error would misattribute a local fault to the API.
+    if (!isPlaidApiError(err)) throw err
     throw formatPlaidError(err)
   }
 }

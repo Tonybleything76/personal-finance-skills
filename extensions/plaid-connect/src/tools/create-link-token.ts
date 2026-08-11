@@ -15,16 +15,21 @@ export async function createLinkToken(
       user: { client_user_id: input.userId },
       client_name: config.clientName,
       products: input.products.map(p => p as Products),
+      additional_consented_products: input.additionalConsentedProducts?.map(p => p as Products),
       country_codes: config.countryCodes.map(c => c as CountryCode),
       language: 'en',
       webhook: config.webhookUrl,
       redirect_uri: input.redirectUri,
+      // An empty object is what turns hosted Link on; omitting the key leaves
+      // the normal client-side flow untouched.
+      hosted_link: input.hostedLink ? {} : undefined,
     })
 
     return {
       linkToken: response.data.link_token,
       expiresAt: response.data.expiration,
       requestId: response.data.request_id,
+      hostedLinkUrl: response.data.hosted_link_url ?? undefined,
     }
   } catch (err) {
     throw formatPlaidError(err)
