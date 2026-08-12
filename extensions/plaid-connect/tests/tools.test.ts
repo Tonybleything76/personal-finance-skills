@@ -15,7 +15,7 @@ function createMockPlaidClient(): {
   return {
     linkTokenCreate: vi.fn(),
     itemPublicTokenExchange: vi.fn(),
-    accountsGet: vi.fn(),
+    accountsBalanceGet: vi.fn(),
     transactionsSync: vi.fn(),
     investmentsHoldingsGet: vi.fn(),
     investmentsTransactionsGet: vi.fn(),
@@ -392,8 +392,8 @@ describe('getAccounts', () => {
     },
   }
 
-  it('should call accountsGet with correct args and map the response', async () => {
-    client.accountsGet.mockResolvedValue({
+  it('should call accountsBalanceGet with correct args and map the response', async () => {
+    client.accountsBalanceGet.mockResolvedValue({
       data: {
         accounts: [basePlaidAccount],
         item: { item_id: 'item-acct-001' },
@@ -409,8 +409,8 @@ describe('getAccounts', () => {
       }
     )
 
-    expect(client.accountsGet).toHaveBeenCalledOnce()
-    expect(client.accountsGet).toHaveBeenCalledWith({
+    expect(client.accountsBalanceGet).toHaveBeenCalledOnce()
+    expect(client.accountsBalanceGet).toHaveBeenCalledWith({
       access_token: 'access-sandbox-token',
       options: undefined,
     })
@@ -438,7 +438,7 @@ describe('getAccounts', () => {
   })
 
   it('should pass account_ids filter when accountIds is provided', async () => {
-    client.accountsGet.mockResolvedValue({
+    client.accountsBalanceGet.mockResolvedValue({
       data: {
         accounts: [],
         item: { item_id: 'item-filter' },
@@ -455,7 +455,7 @@ describe('getAccounts', () => {
       }
     )
 
-    expect(client.accountsGet).toHaveBeenCalledWith({
+    expect(client.accountsBalanceGet).toHaveBeenCalledWith({
       access_token: 'access-token',
       options: { account_ids: ['acct-a', 'acct-b'] },
     })
@@ -477,7 +477,7 @@ describe('getAccounts', () => {
       },
     }
 
-    client.accountsGet.mockResolvedValue({
+    client.accountsBalanceGet.mockResolvedValue({
       data: {
         accounts: [accountWithNulls],
         item: { item_id: 'item-null' },
@@ -508,7 +508,7 @@ describe('getAccounts', () => {
       subtype: 'savings',
     }
 
-    client.accountsGet.mockResolvedValue({
+    client.accountsBalanceGet.mockResolvedValue({
       data: {
         accounts: [basePlaidAccount, secondAccount],
         item: { item_id: 'item-multi' },
@@ -533,7 +533,7 @@ describe('getAccounts', () => {
       })
     ).rejects.toThrow(ZodError)
 
-    expect(client.accountsGet).not.toHaveBeenCalled()
+    expect(client.accountsBalanceGet).not.toHaveBeenCalled()
   })
 
   it('should throw ZodError when userId is missing', async () => {
@@ -543,7 +543,7 @@ describe('getAccounts', () => {
       })
     ).rejects.toThrow(ZodError)
 
-    expect(client.accountsGet).not.toHaveBeenCalled()
+    expect(client.accountsBalanceGet).not.toHaveBeenCalled()
   })
 
   it('should throw formatted PlaidToolError on API failure', async () => {
@@ -553,7 +553,7 @@ describe('getAccounts', () => {
       'The login details of this item have changed',
       'req-err-020'
     )
-    client.accountsGet.mockRejectedValue(apiError)
+    client.accountsBalanceGet.mockRejectedValue(apiError)
 
     try {
       await getAccounts(client as unknown as PlaidApi, {

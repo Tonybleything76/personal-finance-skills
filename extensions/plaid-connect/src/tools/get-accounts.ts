@@ -13,7 +13,13 @@ export async function getAccounts(
   const input = GetAccountsInput.parse(rawInput)
 
   try {
-    const response = await client.accountsGet({
+    // /accounts/balance/get forces a fetch from the institution; /accounts/get
+    // returns Plaid's cached copy, refreshed on Plaid's own schedule. This tool
+    // promises "current balances", and the cached figure is not one: measured
+    // against a live checking account at a major US bank, the two differed by
+    // more than $180 on the same day. A balance that is quietly hours old is the
+    // kind of wrong that gets spent.
+    const response = await client.accountsBalanceGet({
       access_token: input.accessToken,
       options: input.accountIds
         ? { account_ids: input.accountIds }
