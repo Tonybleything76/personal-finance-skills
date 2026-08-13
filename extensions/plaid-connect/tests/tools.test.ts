@@ -16,6 +16,9 @@ function createMockPlaidClient(): {
     linkTokenCreate: vi.fn(),
     itemPublicTokenExchange: vi.fn(),
     accountsBalanceGet: vi.fn(),
+    // Still needed: getAccounts falls back to the cached endpoint when the
+    // institution is unreachable, and labels the result as cached.
+    accountsGet: vi.fn(),
     transactionsSync: vi.fn(),
     investmentsHoldingsGet: vi.fn(),
     investmentsTransactionsGet: vi.fn(),
@@ -434,7 +437,119 @@ describe('getAccounts', () => {
       ],
       itemId: 'item-acct-001',
       requestId: 'req-020',
+      balanceSource: 'live',
     })
+  })
+
+  it('labels a Capital One retry result as live, after supplying the staleness ceiling', async () => {
+    // Capital One serves no real-time balance for non-depository accounts and
+    // rejects the whole request rather than that one account, so a single credit
+    // card would otherwise take the checking and savings accounts down with it.
+    const invalidField = {
+      response: {
+        data: {
+          error_code: 'INVALID_FIELD',
+          error_message: 'min_last_updated_datetime must be provided for this institution',
+        },
+      },
+    }
+    client.accountsBalanceGet
+      .mockRejectedValueOnce(invalidField)
+      .mockResolvedValueOnce({
+        data: { accounts: [], item: { item_id: 'item-c1' }, request_id: 'req-c1' },
+      })
+
+    const result = await getAccounts(client as unknown as PlaidApi, {
+      userId: 'user-1',
+      accessToken: 'access-token',
+    })
+
+    expect(client.accountsBalanceGet).toHaveBeenCalledTimes(2)
+    const retry = client.accountsBalanceGet.mock.calls[1][0]
+    expect(retry.options.min_last_updated_datetime).toMatch(/^\d{4}-\d{2}-\d{2}T[\d:]+Z$/)
+    expect(result.balanceSource).toBe('live')
+    expect(client.accountsGet).not.toHaveBeenCalled()
+  })
+
+  it('does not retry INVALID_FIELD raised by some other field', async () => {
+    client.accountsBalanceGet.mockRejectedValue({
+      response: {
+        data: { error_code: 'INVALID_FIELD', error_message: 'account_ids must be an array' },
+      },
+    })
+
+    await expect(
+      getAccounts(client as unknown as PlaidApi, {
+        userId: 'user-1',
+        accessToken: 'access-token',
+      })
+    ).rejects.toMatchObject({ errorCode: 'INVALID_FIELD' })
+    expect(client.accountsBalanceGet).toHaveBeenCalledOnce()
+  })
+
+  it('falls back to the cached balance when the bank is down, and says so', async () => {
+    client.accountsBalanceGet.mockRejectedValue({
+      response: { data: { error_code: 'INSTITUTION_DOWN', error_message: 'down' } },
+    })
+    client.accountsGet.mockResolvedValue({
+      data: { accounts: [], item: { item_id: 'item-cached' }, request_id: 'req-cached' },
+    })
+
+    const result = await getAccounts(client as unknown as PlaidApi, {
+      userId: 'user-1',
+      accessToken: 'access-token',
+    })
+
+    // An unlabelled cached balance is the bug this field exists to prevent.
+    expect(result.balanceSource).toBe('cached')
+    expect(result.cachedBecause).toBe('INSTITUTION_DOWN')
+  })
+
+  it('falls back when the per-Item balance rate limit is hit', async () => {
+    client.accountsBalanceGet.mockRejectedValue({
+      response: { data: { error_code: 'ACCOUNTS_BALANCE_GET_LIMIT', error_message: 'slow down' } },
+    })
+    client.accountsGet.mockResolvedValue({
+      data: { accounts: [], item: { item_id: 'i' }, request_id: 'r' },
+    })
+
+    const result = await getAccounts(client as unknown as PlaidApi, {
+      userId: 'user-1',
+      accessToken: 'access-token',
+    })
+    expect(result.balanceSource).toBe('cached')
+  })
+
+  it('does NOT hide a broken link behind a cached balance', async () => {
+    // ITEM_LOGIN_REQUIRED means the connection needs the user's attention.
+    // Serving a stale balance would conceal a fault that only worsens hidden.
+    client.accountsBalanceGet.mockRejectedValue({
+      response: { data: { error_code: 'ITEM_LOGIN_REQUIRED', error_message: 'relink' } },
+    })
+
+    await expect(
+      getAccounts(client as unknown as PlaidApi, {
+        userId: 'user-1',
+        accessToken: 'access-token',
+      })
+    ).rejects.toMatchObject({ errorCode: 'ITEM_LOGIN_REQUIRED' })
+    expect(client.accountsGet).not.toHaveBeenCalled()
+  })
+
+  it('reports the original fault when the cached read also fails', async () => {
+    client.accountsBalanceGet.mockRejectedValue({
+      response: { data: { error_code: 'INSTITUTION_DOWN', error_message: 'down' } },
+    })
+    client.accountsGet.mockRejectedValue({
+      response: { data: { error_code: 'INTERNAL_SERVER_ERROR', error_message: 'boom' } },
+    })
+
+    await expect(
+      getAccounts(client as unknown as PlaidApi, {
+        userId: 'user-1',
+        accessToken: 'access-token',
+      })
+    ).rejects.toMatchObject({ errorCode: 'INSTITUTION_DOWN' })
   })
 
   it('should pass account_ids filter when accountIds is provided', async () => {

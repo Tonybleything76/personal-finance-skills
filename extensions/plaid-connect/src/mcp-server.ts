@@ -282,7 +282,11 @@ const registry: readonly ToolEntry[] = [
   {
     name: "plaid_get_accounts",
     description:
-      "List connected accounts with current balances. Returns account IDs, types, names, and balance details.",
+      "List connected accounts with balances fetched live from the bank. Returns account IDs, " +
+      "types, names, balance details, and `balanceSource` — 'live', or 'cached' when the bank " +
+      "could not be reached and Plaid's stored copy was used instead, which may be hours old. " +
+      "This is a real-time fetch: it is billed per call under Plaid's Balance product and is " +
+      "rate-limited per Item, so call it once and reuse the result rather than polling.",
     input_schema: {
       type: "object",
       additionalProperties: false,
@@ -290,6 +294,13 @@ const registry: readonly ToolEntry[] = [
         userId: { type: "string", description: "Unique user identifier" },
         handle: HANDLE_PROPERTY,
         accountIds: ACCOUNT_IDS_PROPERTY,
+        minLastUpdatedDatetime: {
+          type: "string",
+          description:
+            "Oldest acceptable balance, ISO 8601 (e.g. 2026-08-11T00:00:00Z). Only needed at " +
+            "Capital One when the request covers a credit card or other non-depository " +
+            "account; supplied automatically on retry if the bank demands it.",
+        },
       },
       required: ["userId", "handle"],
     },

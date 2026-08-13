@@ -53,6 +53,19 @@ export const GetAccountsInput = z.object({
   userId: z.string().min(1),
   accessToken: z.string().min(1),
   accountIds: z.array(z.string()).optional(),
+  /**
+   * Oldest acceptable balance, ISO 8601.
+   *
+   * Capital One (`ins_128026`) serves no real-time balance for non-depository
+   * accounts, and Plaid documents that a request covering one without this
+   * field fails the WHOLE call with INVALID_FIELD — taking the checking and
+   * savings accounts on the same Item down with it. In practice a production
+   * Item at that institution including a credit card was observed returning all
+   * accounts without this field, so the documentation and the live behaviour
+   * disagree; the field is offered here and supplied automatically on retry
+   * rather than assumed unnecessary.
+   */
+  minLastUpdatedDatetime: z.string().min(1).optional(),
 })
 
 export const GetTransactionsInput = z.object({
@@ -129,6 +142,18 @@ export interface GetAccountsOutput {
   readonly accounts: readonly PlaidAccount[]
   readonly itemId: string
   readonly requestId: string
+  /**
+   * Where the balances came from.
+   *
+   * `live` is a fetch from the institution. `cached` is Plaid's stored copy,
+   * used only when the live fetch failed for a transient reason, and named so
+   * the caller can say the balance may be hours old instead of presenting it as
+   * current. An unlabelled cached balance is the bug this field exists to
+   * prevent.
+   */
+  readonly balanceSource: 'live' | 'cached'
+  /** Why the live fetch was abandoned, when `balanceSource` is `cached`. */
+  readonly cachedBecause?: string
 }
 
 export interface PlaidTransaction {

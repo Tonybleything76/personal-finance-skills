@@ -72,10 +72,20 @@ export function buildPlaidConfig(pluginConfig: Record<string, unknown>): PlaidCo
   }
 }
 
+/**
+ * Axios defaults to waiting forever. `/accounts/balance/get` fetches from the
+ * institution rather than Plaid's cache, so an unresponsive bank leaves the
+ * caller hanging with no error and nothing to cancel. Plaid suggests allowing
+ * around a minute for Balance; past that, a timeout the caller can report beats
+ * a promise that never settles.
+ */
+const REQUEST_TIMEOUT_MS = 60_000
+
 export function createPlaidClient(config: PlaidConfig): PlaidApi {
   const configuration = new Configuration({
     basePath: resolveBasePath(config.env),
     baseOptions: {
+      timeout: REQUEST_TIMEOUT_MS,
       headers: {
         'PLAID-CLIENT-ID': config.clientId,
         'PLAID-SECRET': config.secret,
