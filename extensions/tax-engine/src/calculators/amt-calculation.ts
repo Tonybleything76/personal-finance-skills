@@ -40,26 +40,38 @@ interface AmtParams {
   readonly bracketThreshold: number
 }
 
+/**
+ * AMT parameters, tax year 2025, per the IRS Instructions for Form 6251:
+ *
+ *   exemption        $88,100 single/HoH, $137,000 MFJ, $68,500 MFS
+ *   phaseout start   $626,350, $1,252,700 MFJ
+ *   26%/28% split    $239,100 taxable excess, $119,550 MFS
+ *
+ * The exemptions were already the 2025 figures, but the phaseout starts were
+ * 2024's ($609,350 / $1,218,700) and the rate split was neither year's — a
+ * mixed vintage that produced plausible numbers with no single year's law
+ * behind them.
+ */
 const AMT_PARAMS: Record<FilingStatus, AmtParams> = {
   single: {
     exemption: 88100,
-    phaseoutStart: 609350,
-    bracketThreshold: 248300,
+    phaseoutStart: 626350,
+    bracketThreshold: 239100,
   },
   head_of_household: {
     exemption: 88100,
-    phaseoutStart: 609350,
-    bracketThreshold: 248300,
+    phaseoutStart: 626350,
+    bracketThreshold: 239100,
   },
   married_filing_jointly: {
     exemption: 137000,
-    phaseoutStart: 1218700,
-    bracketThreshold: 248300,
+    phaseoutStart: 1252700,
+    bracketThreshold: 239100,
   },
   married_filing_separately: {
     exemption: 68500,
-    phaseoutStart: 609350,
-    bracketThreshold: 124150,
+    phaseoutStart: 626350,
+    bracketThreshold: 119550,
   },
 }
 

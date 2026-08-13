@@ -34,11 +34,12 @@ function createTestAccount(overrides: Partial<Account> = {}): Account {
 }
 
 function createTestTransaction(overrides: Partial<Transaction> = {}): Transaction {
-  return {
+  const base: Transaction = {
     id: generateId("txn"),
     accountId: "acct_test",
     source: "plaid",
-    sourceTransactionId: "plaid_txn_123",
+    sourceTransactionId: "",
+    pendingTransactionId: null,
     date: "2026-01-15",
     authorizedDate: "2026-01-14",
     amount: 25.50,
@@ -55,6 +56,14 @@ function createTestTransaction(overrides: Partial<Transaction> = {}): Transactio
     location: null,
     metadata: {},
     ...overrides,
+  }
+
+  // Providers assign every transaction its own id — a fixture that reuses one
+  // across distinct transactions describes a state real data never produces,
+  // and would make them dedupe into a single record on merge.
+  return {
+    ...base,
+    sourceTransactionId: overrides.sourceTransactionId ?? `plaid_${base.id}`,
   }
 }
 
@@ -314,6 +323,70 @@ describe("FinanceStore", () => {
       expect(retrieved[0].name).toBe("Max trade size")
     })
   })
+
+  describe("transaction merge — identity and pending settlement", () => {
+    it("does not duplicate when the same transactions are synced twice", () => {
+      const txns = [
+        createTestTransaction({ id: "t1", sourceTransactionId: "plaid_a" }),
+        createTestTransaction({ id: "t2", sourceTransactionId: "plaid_b" }),
+      ]
+
+      store.upsertSnapshot("user_1", "plaid", "2026-01-15T00:00:00Z", { transactions: txns }, "k1")
+      // Same provider transactions, fresh synthetic ids — exactly what a second
+      // sync of an overlapping date range produces.
+      const resynced = txns.map((t) => ({ ...t, id: generateId("txn") }))
+      store.upsertSnapshot("user_1", "plaid", "2026-01-16T00:00:00Z", { transactions: resynced }, "k2")
+
+      expect(store.getTransactions({ userId: "user_1" }).total).toBe(2)
+    })
+
+    it("keeps the original record id when a transaction is updated", () => {
+      const original = createTestTransaction({ id: "t1", sourceTransactionId: "plaid_a" })
+      store.upsertSnapshot("user_1", "plaid", "2026-01-15T00:00:00Z", { transactions: [original] }, "k1")
+
+      const updated = { ...original, id: generateId("txn"), name: "Renamed" }
+      store.upsertSnapshot("user_1", "plaid", "2026-01-16T00:00:00Z", { transactions: [updated] }, "k2")
+
+      const stored = store.getTransactions({ userId: "user_1" }).transactions
+      expect(stored).toHaveLength(1)
+      expect(stored[0].id).toBe("t1")
+      expect(stored[0].name).toBe("Renamed")
+    })
+
+    it("drops the pending record once its posted counterpart arrives", () => {
+      const pending = createTestTransaction({
+        id: "t_pending",
+        sourceTransactionId: "plaid_pending",
+        status: "pending",
+        amount: 200,
+      })
+      store.upsertSnapshot("user_1", "plaid", "2026-01-15T00:00:00Z", { transactions: [pending] }, "k1")
+
+      const settled = createTestTransaction({
+        id: "t_posted",
+        sourceTransactionId: "plaid_posted",
+        pendingTransactionId: "plaid_pending",
+        status: "posted",
+        amount: 200,
+      })
+      store.upsertSnapshot("user_1", "plaid", "2026-01-16T00:00:00Z", { transactions: [settled] }, "k2")
+
+      const stored = store.getTransactions({ userId: "user_1" }).transactions
+      expect(stored).toHaveLength(1)
+      expect(stored[0].status).toBe("posted")
+      expect(stored[0].sourceTransactionId).toBe("plaid_posted")
+    })
+
+    it("keeps transactions distinct when the provider supplies no id", () => {
+      // Falling back to the synthetic id matters here: without it these would
+      // share the key `plaid:` and collapse into one, silently losing history.
+      const a = createTestTransaction({ id: "t1", sourceTransactionId: "" })
+      const b = createTestTransaction({ id: "t2", sourceTransactionId: "" })
+      store.upsertSnapshot("user_1", "plaid", "2026-01-15T00:00:00Z", { transactions: [a, b] }, "k1")
+
+      expect(store.getTransactions({ userId: "user_1" }).total).toBe(2)
+    })
+  })
 })
 
 describe("utility functions", () => {
@@ -357,4 +430,5 @@ describe("utility functions", () => {
       expect(result.find((r) => r.id === "2")?.name).toBe("Bobby")
     })
   })
+
 })

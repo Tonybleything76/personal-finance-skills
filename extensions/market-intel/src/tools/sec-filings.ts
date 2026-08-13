@@ -21,16 +21,32 @@ interface SecFilingsOutput {
 interface CompanySearchResponse {
   readonly hits: {
     readonly hits: ReadonlyArray<{
-      readonly _source: {
-        readonly entity_name: string
-      }
+      /** Accession number plus document, e.g. "0001193125-10-238044:R26.xml". */
       readonly _id: string
+      readonly _source: {
+        /** Zero-padded CIKs of every filer on the document. */
+        readonly ciks?: ReadonlyArray<string>
+        /** e.g. "APPLE INC  (AAPL)  (CIK 0000320193)" */
+        readonly display_names?: ReadonlyArray<string>
+      }
     }>
   }
 }
 
 function padCik(cik: string): string {
   return cik.padStart(10, "0")
+}
+
+/**
+ * Pull the company name out of an EDGAR display name.
+ *
+ * EDGAR returns "APPLE INC  (AAPL)  (CIK 0000320193)" — the name followed by
+ * parenthesised ticker and CIK, each separated by a run of spaces. Splitting on
+ * that run rather than on "(" keeps names that legitimately contain brackets
+ * intact.
+ */
+function parseDisplayName(displayName: string): string {
+  return displayName.split(/\s{2,}\(/)[0].trim()
 }
 
 function parseFilings(
@@ -114,9 +130,24 @@ export const secFilingsTool = {
         }
       }
 
-      const cik = searchResult.hits.hits[0]._id.replace(/^0+/, "")
-      const companyName = searchResult.hits.hits[0]._source.entity_name
-      const paddedCik = padCik(cik)
+      // The CIK comes from _source.ciks, not from _id. _id is the accession
+      // number plus a document name ("0001193125-10-238044:R26.xml"); reading
+      // it as a CIK built a submissions URL that SEC answered with a 404.
+      const top = searchResult.hits.hits[0]
+      const rawCik = top._source.ciks?.[0]
+      if (!rawCik) {
+        return {
+          success: false,
+          error: `SEC returned a filing for ${input.symbol} with no CIK attached, so its submissions cannot be fetched.`,
+        }
+      }
+
+      const paddedCik = padCik(rawCik)
+      // Callers expect the unpadded form, which is what EDGAR's own URLs use.
+      const cik = rawCik.replace(/^0+/, "")
+      const companyName = top._source.display_names?.[0]
+        ? parseDisplayName(top._source.display_names[0])
+        : input.symbol
 
       const submission = await secEdgarDataRequest<SecSubmission>(
         context.config,

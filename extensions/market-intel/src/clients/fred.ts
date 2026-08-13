@@ -6,7 +6,9 @@ export async function fredRequest<T>(
   params?: Record<string, string | undefined>
 ): Promise<T> {
   if (!config.fredApiKey) {
-    throw new Error("FRED_API_KEY not configured")
+    throw new Error(
+      "FRED_API_KEY not configured. Store it with: scripts/set-credential.sh FRED_API_KEY"
+    )
   }
 
   const url = new URL(path, config.fredBaseUrl)

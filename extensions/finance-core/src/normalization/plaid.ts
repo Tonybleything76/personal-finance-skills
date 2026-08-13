@@ -118,6 +118,12 @@ export interface PlaidTransaction {
     readonly detailed: string
   } | null
   readonly pending: boolean
+  /**
+   * Set on a POSTED transaction, pointing at the pending transaction_id it
+   * replaces. Plaid issues the settled charge as a new transaction with a new
+   * id, so this is the only link between the two records.
+   */
+  readonly pending_transaction_id: string | null
   readonly payment_channel: string | null
   readonly location: {
     readonly city: string | null
@@ -138,6 +144,7 @@ export function normalizePlaidTransaction(
     accountId,
     source: "plaid",
     sourceTransactionId: plaidTx.transaction_id,
+    pendingTransactionId: plaidTx.pending_transaction_id ?? null,
     date: plaidTx.date,
     authorizedDate: plaidTx.authorized_date,
     amount: plaidTx.amount,

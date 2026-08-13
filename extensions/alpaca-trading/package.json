@@ -1,19 +1,20 @@
 {
   "name": "@personal-finance/alpaca-trading",
   "version": "1.0.0",
-  "description": "Alpaca brokerage integration for OpenClaw",
+  "description": "Alpaca brokerage integration for account management, trading, positions, and market data",
   "type": "module",
-  "openclaw": {
-    "extensions": ["./src/index.ts"]
-  },
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
     "test:watch": "vitest"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "finance-core": "file:../finance-core"
+  },
   "devDependencies": {
     "typescript": "^5.4.0",
-    "vitest": "^2.0.0"
+    "vitest": "^2.0.0",
+    "@types/node": "^20.19.43"
   }
 }

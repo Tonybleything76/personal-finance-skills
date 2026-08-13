@@ -96,7 +96,9 @@ describe("buildConfig", () => {
         apiSecretEnv: "TEST_ALPACA_SECRET",
         env: "paper",
       })
-    ).toThrow("Alpaca API key not found in env var: TEST_ALPACA_KEY")
+      // Credentials now resolve through finance-core, which raises its own
+      // error naming the credential and both places it looked.
+    ).toThrow(/TEST_ALPACA_KEY/)
   })
 
   it("throws when API secret env var is missing", () => {
@@ -107,7 +109,7 @@ describe("buildConfig", () => {
         apiSecretEnv: "TEST_ALPACA_SECRET",
         env: "paper",
       })
-    ).toThrow("Alpaca API secret not found in env var: TEST_ALPACA_SECRET")
+    ).toThrow(/TEST_ALPACA_SECRET/)
   })
 
   it("returns correct config for paper environment", () => {
@@ -137,16 +139,19 @@ describe("buildConfig", () => {
     vi.stubEnv("TEST_ALPACA_KEY", "live-key")
     vi.stubEnv("TEST_ALPACA_SECRET", "live-secret")
 
+    // Live now requires a stated order ceiling — see config.test.ts. An
+    // uncapped live account was the previous default and is no longer
+    // reachable, so this case has to supply one.
     const config = buildConfig({
       apiKeyEnv: "TEST_ALPACA_KEY",
       apiSecretEnv: "TEST_ALPACA_SECRET",
       env: "live",
+      maxOrderNotional: 5000,
     })
 
     expect(config.baseUrl).toBe("https://api.alpaca.markets")
     expect(config.env).toBe("live")
-    expect(config.maxOrderQty).toBeUndefined()
-    expect(config.maxOrderNotional).toBeUndefined()
+    expect(config.maxOrderNotional).toBe(5000)
   })
 })
 

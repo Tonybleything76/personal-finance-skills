@@ -59,18 +59,52 @@ describe('parseScheduleA', () => {
     expect(result.parsed.charitableCashContributions).toBe(3000)
   })
 
-  it('enforces SALT cap at $10,000', () => {
+  it('enforces the 2025 SALT cap of $40,000', () => {
     const result = parseScheduleA({
       userId: 'user-1',
       taxYear: 2025,
       rawData: {
-        stateAndLocalTaxes: 25000,
+        stateAndLocalTaxes: 55000,
         homeInterest: 5000,
       },
     })
 
-    expect(result.parsed.saltDeductionCapped).toBe(10000)
+    expect(result.parsed.saltDeductionCapped).toBe(40000)
     expect(result.warnings.some((w) => w.includes('SALT') && w.includes('capped'))).toBe(true)
+  })
+
+  it('allows SALT under the cap through uncapped', () => {
+    const result = parseScheduleA({
+      userId: 'user-1',
+      taxYear: 2025,
+      rawData: { stateAndLocalTaxes: 25000 },
+    })
+
+    // $25,000 was above the old $10,000 cap but is under the 2025 cap.
+    expect(result.parsed.saltDeductionCapped).toBe(25000)
+    expect(result.warnings.some((w) => w.includes('capped'))).toBe(false)
+  })
+
+  it('phases the SALT cap down above $500,000 of income', () => {
+    const result = parseScheduleA({
+      userId: 'user-1',
+      taxYear: 2025,
+      rawData: { stateAndLocalTaxes: 60000, agi: 550000 },
+    })
+
+    // 30 cents per dollar of the $50,000 excess = $15,000 reduction.
+    expect(result.parsed.saltDeductionCapped).toBe(25000)
+    expect(result.warnings.some((w) => w.includes('phases the cap down'))).toBe(true)
+  })
+
+  it('never phases the SALT cap below $10,000', () => {
+    const result = parseScheduleA({
+      userId: 'user-1',
+      taxYear: 2025,
+      rawData: { stateAndLocalTaxes: 60000, agi: 2000000 },
+    })
+
+    expect(result.parsed.saltDeductionCapped).toBe(10000)
   })
 
   it('calculates medical threshold as 7.5% of AGI', () => {

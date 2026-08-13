@@ -1,5 +1,6 @@
 import type {
   StockTwitsMessage,
+  StockTwitsMessageSummary,
   StockTwitsSentimentResult,
   ToolContext,
   ToolResult,
@@ -15,9 +16,33 @@ interface StockTwitsStreamResponse {
   readonly messages: ReadonlyArray<StockTwitsMessage>
 }
 
-function aggregateSentiment(
-  messages: ReadonlyArray<StockTwitsMessage>
-): { readonly bullish: number; readonly bearish: number; readonly total: number } {
+/**
+ * Reduce a wire message to the fields that bear on sentiment.
+ *
+ * Follower count is kept because it is the only signal here of how much weight
+ * a post carries; everything else dropped is presentation data for the
+ * StockTwits app.
+ */
+function summarize(message: StockTwitsMessage): StockTwitsMessageSummary {
+  return {
+    id: message.id,
+    body: message.body,
+    created_at: message.created_at,
+    user: message.user?.username ?? "unknown",
+    followers: message.user?.followers ?? 0,
+    sentiment: message.entities?.sentiment?.basic ?? null,
+  }
+}
+
+/**
+ * Count sentiment tags.
+ *
+ * Most StockTwits posts carry no tag at all — a stream of twenty typically
+ * labels fewer than half. Reporting only { bullish, bearish, total } invited
+ * reading the remainder as neutral opinion when it is really absence of data,
+ * so labeled and unlabeled are reported separately.
+ */
+function aggregateSentiment(messages: ReadonlyArray<StockTwitsMessage>) {
   let bullish = 0
   let bearish = 0
 
@@ -30,13 +55,22 @@ function aggregateSentiment(
     }
   }
 
-  return { bullish, bearish, total: messages.length }
+  const labeled = bullish + bearish
+  return {
+    bullish,
+    bearish,
+    labeled,
+    unlabeled: messages.length - labeled,
+    total: messages.length,
+  }
 }
 
 export const stocktwitsSentimentTool = {
   name: "social_stocktwits_sentiment",
   description:
-    "Get StockTwits message stream and sentiment breakdown for a stock symbol",
+    "Get StockTwits message stream and sentiment breakdown for a stock symbol. " +
+    "Returns bullish/bearish counts alongside the messages; note that most posts " +
+    "carry no sentiment tag, so `labeled` is usually well below `total`.",
   input_schema: {
     type: "object",
     properties: {
@@ -74,7 +108,7 @@ export const stocktwitsSentimentTool = {
         data: {
           symbol,
           sentiment,
-          messages,
+          messages: messages.map(summarize),
           timestamp: new Date().toISOString(),
         },
       }

@@ -58,8 +58,27 @@ describe("stocktwitsSentimentTool", () => {
 
     expect(result.success).toBe(true)
     expect(result.data?.symbol).toBe("AAPL")
-    expect(result.data?.messages).toEqual(mockMessages)
     expect(result.data?.timestamp).toBeDefined()
+    // Messages are projected to the sentiment-bearing fields, not passed
+    // through — the wire object is ~18k tokens for twenty messages.
+    expect(result.data?.messages).toEqual([
+      { id: 1001, body: "AAPL looking strong today!", created_at: "2024-06-15T10:30:00Z", user: "trader1", followers: 500, sentiment: "Bullish" },
+      { id: 1002, body: "Not feeling good about AAPL earnings", created_at: "2024-06-15T10:35:00Z", user: "trader2", followers: 200, sentiment: "Bearish" },
+      { id: 1003, body: "AAPL chart update", created_at: "2024-06-15T10:40:00Z", user: "trader3", followers: 1000, sentiment: null },
+      { id: 1004, body: "Going long AAPL calls!", created_at: "2024-06-15T10:45:00Z", user: "trader4", followers: 150, sentiment: "Bullish" },
+    ])
+  })
+
+  it("drops presentation fields from each message", async () => {
+    mockFetchSuccess({ messages: mockMessages })
+
+    const result = await stocktwitsSentimentTool.handler({ symbol: "AAPL" }, mockContext)
+
+    const serialized = JSON.stringify(result.data?.messages)
+    expect(serialized).not.toContain("likes")
+    expect(serialized).not.toContain("tokenized_body")
+    // The user object collapses to a handle, so its id must not survive.
+    expect(result.data?.messages[0]).not.toHaveProperty("user.id")
   })
 
   it("aggregates sentiment counts correctly", async () => {
@@ -73,6 +92,17 @@ describe("stocktwitsSentimentTool", () => {
     expect(result.data?.sentiment.bullish).toBe(2)
     expect(result.data?.sentiment.bearish).toBe(1)
     expect(result.data?.sentiment.total).toBe(4)
+  })
+
+  it("separates unlabeled messages from neutral opinion", async () => {
+    mockFetchSuccess({ messages: mockMessages })
+
+    const result = await stocktwitsSentimentTool.handler({ symbol: "AAPL" }, mockContext)
+
+    // One of the four carries no tag. Reporting only bullish/bearish/total
+    // invited reading that one as a neutral view rather than as no view.
+    expect(result.data?.sentiment.labeled).toBe(3)
+    expect(result.data?.sentiment.unlabeled).toBe(1)
   })
 
   it("returns error on API failure", async () => {
@@ -137,7 +167,13 @@ describe("stocktwitsSentimentTool", () => {
     )
 
     expect(result.success).toBe(true)
-    expect(result.data?.sentiment).toEqual({ bullish: 0, bearish: 0, total: 0 })
+    expect(result.data?.sentiment).toEqual({
+      bullish: 0,
+      bearish: 0,
+      labeled: 0,
+      unlabeled: 0,
+      total: 0,
+    })
     expect(result.data?.messages).toEqual([])
   })
 })

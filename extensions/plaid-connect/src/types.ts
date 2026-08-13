@@ -5,7 +5,32 @@ import { z } from 'zod'
 export const CreateLinkTokenInput = z.object({
   userId: z.string().min(1),
   products: z.array(z.string()).min(1),
+  /**
+   * Products consented to now but activated later. Unlike `products`, these do
+   * not filter out institutions that lack them, and they can be switched on
+   * without putting the user through Link a second time.
+   */
+  additionalConsentedProducts: z.array(z.string()).optional(),
   redirectUri: z.string().url().optional(),
+  /**
+   * Ask Plaid to host the Link UI and return a URL. Required in practice for
+   * OAuth institutions unless you run your own HTTPS redirect endpoint.
+   */
+  hostedLink: z.boolean().optional(),
+})
+
+/**
+ * Finish a Hosted Link session: read its result, exchange the public token, and
+ * store the access token under `handle`.
+ *
+ * Deliberately one step. Splitting it would mean handing the public token back
+ * to the caller, putting a bank-linking credential into the transcript — the
+ * same leak the handle indirection exists to prevent.
+ */
+export const CompleteLinkInput = z.object({
+  userId: z.string().min(1),
+  linkToken: z.string().min(1),
+  handle: z.string().min(1),
 })
 
 export const ExchangeTokenInput = z.object({
@@ -28,6 +53,19 @@ export const GetAccountsInput = z.object({
   userId: z.string().min(1),
   accessToken: z.string().min(1),
   accountIds: z.array(z.string()).optional(),
+  /**
+   * Oldest acceptable balance, ISO 8601.
+   *
+   * Capital One (`ins_128026`) serves no real-time balance for non-depository
+   * accounts, and Plaid documents that a request covering one without this
+   * field fails the WHOLE call with INVALID_FIELD — taking the checking and
+   * savings accounts on the same Item down with it. In practice a production
+   * Item at that institution including a credit card was observed returning all
+   * accounts without this field, so the documentation and the live behaviour
+   * disagree; the field is offered here and supplied automatically on retry
+   * rather than assumed unnecessary.
+   */
+  minLastUpdatedDatetime: z.string().min(1).optional(),
 })
 
 export const GetTransactionsInput = z.object({
@@ -67,6 +105,16 @@ export interface CreateLinkTokenOutput {
   readonly linkToken: string
   readonly expiresAt: string
   readonly requestId: string
+  /** Present only when `hostedLink` was requested. Open this in a browser. */
+  readonly hostedLinkUrl?: string
+}
+
+export interface CompleteLinkOutput {
+  readonly itemId: string
+  readonly accessTokenRef: string
+  readonly handle: string
+  readonly institution?: string
+  readonly accountCount: number
 }
 
 export interface ExchangeTokenOutput {
@@ -94,6 +142,18 @@ export interface GetAccountsOutput {
   readonly accounts: readonly PlaidAccount[]
   readonly itemId: string
   readonly requestId: string
+  /**
+   * Where the balances came from.
+   *
+   * `live` is a fetch from the institution. `cached` is Plaid's stored copy,
+   * used only when the live fetch failed for a transient reason, and named so
+   * the caller can say the balance may be hours old instead of presenting it as
+   * current. An unlabelled cached balance is the bug this field exists to
+   * prevent.
+   */
+  readonly balanceSource: 'live' | 'cached'
+  /** Why the live fetch was abandoned, when `balanceSource` is `cached`. */
+  readonly cachedBecause?: string
 }
 
 export interface PlaidTransaction {
@@ -293,6 +353,20 @@ export function isPlaidToolError(value: unknown): value is PlaidToolError {
     (value as PlaidToolError).error === true &&
     typeof (value as PlaidToolError).errorMessage === 'string'
   )
+}
+
+/**
+ * Whether an error actually came back from the Plaid API.
+ *
+ * Tools call storage and other local code inside the same `try` that wraps the
+ * API call, so a Keychain failure would otherwise be reshaped into a Plaid
+ * error with `errorType: UNKNOWN` — sending you to debug credentials while the
+ * real fault is on this machine. Only errors carrying a Plaid error envelope
+ * should be reformatted; everything else must propagate unchanged.
+ */
+export function isPlaidApiError(err: unknown): boolean {
+  const data = (err as { response?: { data?: { error_type?: string } } })?.response?.data
+  return typeof data?.error_type === 'string'
 }
 
 export function formatPlaidError(err: unknown): PlaidToolError {

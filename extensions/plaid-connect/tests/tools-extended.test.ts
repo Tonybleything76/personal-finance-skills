@@ -603,7 +603,11 @@ describe('getRecurring', () => {
     })
   })
 
-  it('should default accountIds to empty array when not provided', async () => {
+  // This previously asserted `account_ids: []`, which Plaid rejects outright
+  // ("must be a non-empty array of valid account ids"). Because the client is
+  // mocked, the suite stayed green while the tool could never succeed against
+  // the live API. The field must be omitted, not sent empty.
+  it('should omit accountIds entirely when not provided', async () => {
     client.transactionsRecurringGet.mockResolvedValue({
       data: {
         inflow_streams: [],
@@ -616,8 +620,18 @@ describe('getRecurring', () => {
 
     expect(client.transactionsRecurringGet).toHaveBeenCalledWith({
       access_token: validBaseInput.accessToken,
-      account_ids: [],
     })
+    expect(client.transactionsRecurringGet.mock.calls[0][0]).not.toHaveProperty('account_ids')
+  })
+
+  it('should omit accountIds when given an empty array', async () => {
+    client.transactionsRecurringGet.mockResolvedValue({
+      data: { inflow_streams: [], outflow_streams: [], request_id: 'req-empty-ids' },
+    })
+
+    await getRecurring(client, { ...validBaseInput, accountIds: [] })
+
+    expect(client.transactionsRecurringGet.mock.calls[0][0]).not.toHaveProperty('account_ids')
   })
 
   it('should handle null/missing optional fields on streams', async () => {

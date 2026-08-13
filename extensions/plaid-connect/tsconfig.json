@@ -9,11 +9,9 @@
     "outDir": "./dist",
     "rootDir": "./src",
     "declaration": true,
-    "sourceMap": true,
-    "paths": {
-      "openclaw/plugin-sdk": ["/opt/homebrew/lib/node_modules/openclaw/dist/plugin-sdk/index.d.ts"]
-    }
+    "sourceMap": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["node_modules", "dist", "tests"]
+  "//": "src/index.ts is the OpenClaw plugin entry point and is superseded by src/mcp-server.ts. It imports openclaw/plugin-sdk, which is not installed and never was, so leaving it in the build breaks the build.",
+  "exclude": ["node_modules", "dist", "tests", "src/index.ts"]
 }

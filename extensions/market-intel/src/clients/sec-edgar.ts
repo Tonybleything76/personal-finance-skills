@@ -2,12 +2,25 @@ import type { MarketIntelConfig } from "../types.js"
 
 const SEC_EDGAR_DATA_BASE = "https://data.sec.gov"
 
+/**
+ * Join a base URL with a path, keeping any path already on the base.
+ *
+ * `new URL("/search-index", "https://efts.sec.gov/LATEST")` yields
+ * "https://efts.sec.gov/search-index" — a leading slash is an absolute path and
+ * replaces the base's path entirely, silently dropping "/LATEST". SEC answers
+ * the truncated URL with a bare 403, which reads like a User-Agent rejection
+ * rather than a wrong path. Concatenate instead, normalising the seam.
+ */
+function joinUrl(base: string, path: string): string {
+  return `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`
+}
+
 export async function secEdgarSearchRequest<T>(
   config: MarketIntelConfig,
   path: string,
   params?: Record<string, string | undefined>
 ): Promise<T> {
-  const url = new URL(path, config.secEdgarBaseUrl)
+  const url = new URL(joinUrl(config.secEdgarBaseUrl, path))
 
   if (params) {
     for (const [key, value] of Object.entries(params)) {
