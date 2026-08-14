@@ -162,7 +162,8 @@ export interface PlaidTransaction {
   readonly amount: number
   readonly isoCurrencyCode: string | null
   readonly date: string
-  readonly name: string
+  /** Null when PLAID_REDACT_MERCHANTS is set — see getTransactions. */
+  readonly name: string | null
   readonly merchantName: string | null
   readonly paymentChannel: string
   readonly pending: boolean
@@ -180,6 +181,13 @@ export interface GetTransactionsOutput {
   readonly nextCursor: string
   readonly hasMore: boolean
   readonly requestId: string
+  /**
+   * True when counterparty names were stripped before returning.
+   *
+   * Stated explicitly so a caller reports "I can see amounts and categories but
+   * not merchants" rather than reading a feed of nulls as an empty bank.
+   */
+  readonly merchantsRedacted: boolean
 }
 
 export interface PlaidHolding {

@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { PlaidApi } from 'plaid'
 import { getInvestments } from '../src/tools/get-investments.js'
 import { getLiabilities } from '../src/tools/get-liabilities.js'
+import { getTransactions } from '../src/tools/get-transactions.js'
 import { getRecurring } from '../src/tools/get-recurring.js'
 import { webhookHandler } from '../src/tools/webhook-handler.js'
 
@@ -887,5 +888,127 @@ describe('webhookHandler', () => {
     it('should throw validation error for null input', async () => {
       await expect(webhookHandler(null)).rejects.toThrow()
     })
+  })
+})
+
+describe('merchant redaction', () => {
+  const client = { transactionsSync: vi.fn() } as unknown as PlaidApi & {
+    transactionsSync: ReturnType<typeof vi.fn>
+  }
+  beforeEach(() => client.transactionsSync.mockReset())
+
+  // The control is an environment variable, NOT a tool parameter. The caller is
+  // a language model, and a model that can pass `includeNames: true` can undo
+  // the protection the moment it decides names would help it answer.
+  const RAW_TXN = {
+    transaction_id: 'txn-1',
+    account_id: 'acct-1',
+    amount: 42.5,
+    iso_currency_code: 'USD',
+    date: '2026-08-13',
+    name: 'DR ALICE EXAMPLE LCSW LLC',
+    merchant_name: 'Dr Alice Example',
+    payment_channel: 'in store',
+    pending: false,
+    category: ['Healthcare'],
+    personal_finance_category: { primary: 'MEDICAL', detailed: 'MEDICAL_PRIMARY_CARE' },
+  }
+
+  const syncReturning = (txn: unknown) => ({
+    data: {
+      added: [txn], modified: [], removed: [],
+      next_cursor: 'c1', has_more: false, request_id: 'req-1',
+    },
+  })
+
+  const ORIGINAL = process.env.PLAID_REDACT_MERCHANTS
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.PLAID_REDACT_MERCHANTS
+    else process.env.PLAID_REDACT_MERCHANTS = ORIGINAL
+  })
+
+  it('returns counterparty names when the host has not asked for redaction', async () => {
+    delete process.env.PLAID_REDACT_MERCHANTS
+    client.transactionsSync.mockResolvedValue(syncReturning(RAW_TXN))
+    const r = await getTransactions(client as unknown as PlaidApi, {
+      userId: 'u', accessToken: 'access-sandbox-token',
+    })
+    expect(r.added[0].name).toBe('DR ALICE EXAMPLE LCSW LLC')
+    expect(r.added[0].merchantName).toBe('Dr Alice Example')
+    expect(r.merchantsRedacted).toBe(false)
+  })
+
+  it('strips both name fields when redaction is on, keeping the money', async () => {
+    process.env.PLAID_REDACT_MERCHANTS = 'true'
+    client.transactionsSync.mockResolvedValue(syncReturning(RAW_TXN))
+    const r = await getTransactions(client as unknown as PlaidApi, {
+      userId: 'u', accessToken: 'access-sandbox-token',
+    })
+    const t = r.added[0]
+    expect(t.name).toBeNull()
+    expect(t.merchantName).toBeNull()
+    // The point of keeping the rest: "how much on groceries" still answerable.
+    expect(t.amount).toBe(42.5)
+    expect(t.date).toBe('2026-08-13')
+    expect(t.personalFinanceCategory?.primary).toBe('MEDICAL')
+    expect(r.merchantsRedacted).toBe(true)
+  })
+
+  it('leaves no counterparty name anywhere in the serialized payload', async () => {
+    // The real guarantee: not "these two fields are null" but "the name does not
+    // appear at all", including anywhere a future field might carry it.
+    process.env.PLAID_REDACT_MERCHANTS = 'true'
+    client.transactionsSync.mockResolvedValue(syncReturning(RAW_TXN))
+    const r = await getTransactions(client as unknown as PlaidApi, {
+      userId: 'u', accessToken: 'access-sandbox-token',
+    })
+    const serialized = JSON.stringify(r)
+    expect(serialized).not.toContain('ALICE')
+    expect(serialized).not.toContain('Alice')
+    expect(serialized).not.toContain('LCSW')
+  })
+
+  it.each(['true', '1', 'yes', 'on', 'TRUE', ' true '])(
+    'treats %s as redaction on',
+    async (value) => {
+      process.env.PLAID_REDACT_MERCHANTS = value
+      client.transactionsSync.mockResolvedValue(syncReturning(RAW_TXN))
+      const r = await getTransactions(client as unknown as PlaidApi, {
+        userId: 'u', accessToken: 'access-sandbox-token',
+      })
+      expect(r.merchantsRedacted).toBe(true)
+    }
+  )
+
+  it.each(['false', '0', 'no', ''])('treats %s as redaction off', async (value) => {
+    process.env.PLAID_REDACT_MERCHANTS = value
+    client.transactionsSync.mockResolvedValue(syncReturning(RAW_TXN))
+    const r = await getTransactions(client as unknown as PlaidApi, {
+      userId: 'u', accessToken: 'access-sandbox-token',
+    })
+    expect(r.merchantsRedacted).toBe(false)
+  })
+
+  it('fails toward privacy on a typo', async () => {
+    // A misspelled value must not silently disable the protection.
+    process.env.PLAID_REDACT_MERCHANTS = 'flase'
+    client.transactionsSync.mockResolvedValue(syncReturning(RAW_TXN))
+    const r = await getTransactions(client as unknown as PlaidApi, {
+      userId: 'u', accessToken: 'access-sandbox-token',
+    })
+    expect(r.merchantsRedacted).toBe(true)
+    expect(r.added[0].merchantName).toBeNull()
+  })
+
+  it('cannot be turned off by the caller', async () => {
+    // The model does not get a lever here. Extra input keys are rejected by the
+    // schema, and even an accepted one changes nothing.
+    process.env.PLAID_REDACT_MERCHANTS = 'true'
+    client.transactionsSync.mockResolvedValue(syncReturning(RAW_TXN))
+    const r = await getTransactions(client as unknown as PlaidApi, {
+      userId: 'u', accessToken: 'access-sandbox-token', includeNames: true, redact: false,
+    } as unknown)
+    expect(r.merchantsRedacted).toBe(true)
+    expect(r.added[0].name).toBeNull()
   })
 })

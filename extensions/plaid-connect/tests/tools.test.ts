@@ -772,6 +772,8 @@ describe('getTransactions', () => {
       nextCursor: 'cursor-next-abc',
       hasMore: false,
       requestId: 'req-030',
+      // Off unless the host asks for it; this suite sets no such environment.
+      merchantsRedacted: false,
     })
   })
 

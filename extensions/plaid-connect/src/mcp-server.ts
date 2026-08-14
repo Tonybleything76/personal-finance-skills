@@ -310,8 +310,12 @@ const registry: readonly ToolEntry[] = [
   {
     name: "plaid_get_transactions",
     description:
-      "Fetch transactions using cursor-based sync. Returns added, modified, and removed transactions " +
-      "since last cursor. Supports incremental updates.",
+      "Fetch transactions using cursor-based sync. Returns added, modified, and removed " +
+      "transactions since the last cursor, with amounts, dates and spending categories. " +
+      "Check `merchantsRedacted` in the result: when true, this host strips counterparty " +
+      "names, so `name` and `merchantName` are null by policy — the data is present, the " +
+      "identities are withheld. Say so rather than reporting the transactions as missing, " +
+      "and answer from amounts, dates and categories instead.",
     input_schema: {
       type: "object",
       additionalProperties: false,
